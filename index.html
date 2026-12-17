@@ -1,0 +1,2934 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>xv6 FS Visualizer: watch the xv6 file system work, step by step</title>
+<meta name="description" content="Animated, step-by-step walkthroughs of the xv6-riscv file system: open, write, read, close, unlink, mkdir and crash recovery, with the real kernel code, buffer cache, inode table, log and disk.">
+<meta property="og:title" content="xv6 FS Visualizer">
+<meta property="og:description" content="Watch open(), write(), unlink(), mkdir() and crash recovery move through every layer of the xv6 file system.">
+<meta name="theme-color" content="#6e56ff">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f7f7f9; --card:#ffffff; --line:#ececf1; --line2:#e2e2e9; --text:#121217; --muted:#6c6c78; --soft:#f3f3f7; --soft2:#fafafc;
+  --purple:#6e56ff; --purple2:#5b43f0; --purple-soft:#efecff; --lime:#c4f36b; --lime2:#9ad11f; --lime-ink:#2f4a06;
+  --user:#3b82f6; --trap:#8b5cf6; --fd:#ec4899; --path:#f97316; --dir:#d39e00; --inode:#16a34a; --log:#a855f7; --bcache:#0891b2; --disk:#ef4444;
+  --hit:#22c55e; --miss:#f59e0b; --evict:#ef4444;
+  --r:20px; --r-sm:12px;
+  --shadow:0 1px 2px rgba(18,18,23,.04), 0 10px 30px -16px rgba(18,18,23,.18);
+  --shadow-lg:0 2px 4px rgba(18,18,23,.04), 0 30px 60px -30px rgba(40,30,120,.30);
+  --mono:"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sans:"Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:76px}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:inherit}
+code,.mono{font-family:var(--mono)}
+code{background:var(--soft);border:1px solid var(--line);padding:0 5px;border-radius:6px;font-size:.86em}
+::selection{background:var(--purple-soft)}
+
+/* ---------- announce + nav ---------- */
+.announce{background:linear-gradient(90deg,#5b43f0,#8a6bff 60%,#5b43f0);color:#fff;text-align:center;font-size:13px;padding:7px 12px}
+.announce a{color:#fff;font-weight:600;text-decoration:none;margin-left:6px;background:rgba(255,255,255,.18);padding:2px 10px;border-radius:99px}
+.nav{position:sticky;top:0;z-index:40;background:rgba(247,247,249,.82);backdrop-filter:saturate(1.4) blur(10px);border-bottom:1px solid var(--line)}
+.nav .in{max-width:1240px;margin:0 auto;display:flex;align-items:center;gap:22px;padding:12px 22px}
+.logo{display:flex;align-items:center;gap:9px;font-weight:700;text-decoration:none;letter-spacing:-.2px}
+.logo .mk{width:28px;height:28px;border-radius:8px;background:linear-gradient(135deg,#6e56ff,#9b87ff);display:grid;place-items:center;color:#fff;font:700 13px var(--mono);box-shadow:0 4px 12px -4px rgba(110,86,255,.6)}
+.nav .links{display:flex;gap:4px;margin-left:8px}
+.nav .links a{text-decoration:none;color:var(--muted);font-size:14px;padding:6px 10px;border-radius:8px}
+.nav .links a:hover{background:#fff;color:var(--text)}
+.nav .sp{flex:1}
+.btn{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line2);background:#fff;color:var(--text);padding:9px 16px;border-radius:99px;font:600 14px var(--sans);cursor:pointer;text-decoration:none;transition:transform .15s, box-shadow .15s, background .15s}
+.btn:hover{transform:translateY(-1px);box-shadow:var(--shadow)}
+.btn.primary{background:var(--purple);border-color:var(--purple);color:#fff;box-shadow:0 8px 20px -10px rgba(110,86,255,.8)}
+.btn.primary:hover{background:var(--purple2)}
+.btn.lime{background:var(--lime);border-color:#b3e05a;color:var(--lime-ink)}
+.btn.dark{background:#16161c;border-color:#16161c;color:#fff}
+.btn.sm{padding:6px 12px;font-size:13px}
+.btn:disabled{opacity:.45;cursor:default;transform:none;box-shadow:none}
+
+/* ---------- hero ---------- */
+.hero{max-width:1240px;margin:0 auto;padding:70px 22px 30px;text-align:center}
+.pill{display:inline-flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:99px;padding:5px 12px 5px 6px;font-size:13px;color:var(--muted);box-shadow:var(--shadow)}
+.pill b{background:var(--lime);color:var(--lime-ink);border-radius:99px;padding:1px 9px;font-size:12px}
+.hero h1{font-size:clamp(36px,5.6vw,64px);line-height:1.05;letter-spacing:-2px;margin:22px auto 16px;max-width:900px;font-weight:700}
+.hero h1 .grad{background:linear-gradient(90deg,#6e56ff,#a68bff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero p.lead{font-size:18px;color:var(--muted);max-width:660px;margin:0 auto 28px}
+.hero .cta{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;max-width:900px;margin:46px auto 0}
+.stat{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:18px;text-align:left;box-shadow:var(--shadow)}
+.stat .v{font-size:30px;font-weight:700;letter-spacing:-1px}
+.stat .l{color:var(--muted);font-size:13px}
+
+/* hero preview */
+.preview{max-width:1100px;margin:46px auto 0;display:grid;grid-template-columns:1.1fr 1fr 1fr;gap:16px;text-align:left}
+.pcard{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:18px;box-shadow:var(--shadow);position:relative;overflow:hidden}
+.pcard h4{margin:0 0 2px;font-size:15px}
+.pcard .s{color:var(--muted);font-size:13px;margin-bottom:12px}
+.ladder{display:flex;flex-direction:column;gap:5px;position:relative}
+.ladder div{font-size:12px;padding:6px 10px;border-radius:9px;background:var(--soft2);border:1px solid var(--line);border-left:4px solid var(--c);animation:ladder 6.3s infinite;animation-delay:calc(var(--i) * .7s)}
+@keyframes ladder{0%,8%{background:#fff;box-shadow:0 0 0 2px var(--c);transform:translateX(5px)}14%,100%{background:var(--soft2);box-shadow:none;transform:none}}
+.mini-lru{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.mini-lru span{width:44px;height:44px;border-radius:11px;background:var(--soft2);border:1px solid var(--line);display:grid;place-items:center;font:600 13px var(--mono)}
+.mini-lru span.h{background:#dcfce7;border-color:#86efac;animation:pulse 2s infinite}
+.mini-lru span.p{background:var(--purple-soft);border-color:#c4b8ff}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(34,197,94,.4)}50%{box-shadow:0 0 0 6px rgba(34,197,94,0)}}
+.mini-log{font:12px/1.7 var(--mono);background:#0f1117;color:#c9d1e3;border-radius:12px;padding:12px}
+.mini-log .ok{color:#a3e635}.mini-log .k{color:#c4b5fd}
+
+/* ---------- sections ---------- */
+.sec{max-width:1240px;margin:0 auto;padding:90px 22px 20px}
+.sec.wide{max-width:1560px}
+.eyebrow{display:inline-flex;align-items:center;gap:6px;color:var(--purple);font:600 12.5px var(--mono);letter-spacing:.3px;background:var(--purple-soft);padding:3px 10px;border-radius:99px}
+.sec h2{font-size:clamp(28px,3.6vw,42px);letter-spacing:-1.2px;line-height:1.1;margin:14px 0 10px}
+.sec .sub{color:var(--muted);max-width:680px;margin:0 0 30px;font-size:16px}
+.center{text-align:center}.center .sub{margin-left:auto;margin-right:auto}
+
+/* scenario gallery */
+.gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:16px}
+.scard{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:20px;cursor:pointer;box-shadow:var(--shadow);transition:transform .18s, box-shadow .18s, border-color .18s;position:relative;text-align:left}
+.scard:hover{transform:translateY(-3px);box-shadow:var(--shadow-lg);border-color:#d8d2ff}
+.scard .top{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.scard .ic{width:42px;height:42px;border-radius:12px;background:var(--soft);display:grid;place-items:center;font-size:21px}
+.scard .no{font:600 12px var(--mono);color:var(--muted)}
+.scard h3{margin:0 0 4px;font-size:18px;letter-spacing:-.3px}
+.scard .call{font:12px var(--mono);color:var(--purple);background:var(--purple-soft);display:inline-block;padding:2px 8px;border-radius:7px;margin-bottom:10px;word-break:break-all}
+.scard p{color:var(--muted);font-size:13.5px;margin:0 0 14px}
+.scard .meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--c);display:inline-block}
+.scard .meta .n{margin-left:auto;font-size:12px;font-weight:600;background:var(--lime);color:var(--lime-ink);padding:1px 9px;border-radius:99px}
+.scard.on{border-color:var(--purple);box-shadow:0 0 0 3px var(--purple-soft),var(--shadow)}
+
+/* ---------- player ---------- */
+.player{background:#fff;border:1px solid var(--line);border-radius:28px;box-shadow:var(--shadow-lg);overflow:clip}
+.pbar{position:sticky;top:57px;z-index:30;background:rgba(255,255,255,.94);backdrop-filter:blur(10px);border-bottom:1px solid var(--line);padding:12px 18px}
+.stabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:10px;scrollbar-width:thin}
+.stab{flex:0 0 auto;border:1px solid var(--line);background:var(--soft2);border-radius:99px;padding:6px 13px;font:600 13px var(--sans);color:var(--muted);cursor:pointer;display:flex;gap:6px;align-items:center}
+.stab .k{font:600 11px var(--mono);opacity:.7}
+.stab.on{background:#16161c;color:#fff;border-color:#16161c}
+.ctrls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ctrls .counter{font:600 13px var(--mono);color:var(--muted);min-width:84px;text-align:center}
+.ctrls select{border:1px solid var(--line2);border-radius:99px;padding:6px 10px;background:#fff;font:13px var(--sans)}
+.ctrls .grow{flex:1}
+.ctrls .hint{font-size:12px;color:var(--muted)}
+.btn.crash{background:#fff1f2;border-color:#fecdd3;color:#be123c}
+.progress{height:4px;background:var(--soft);border-radius:99px;margin-top:10px;overflow:hidden}
+.progress i{display:block;height:100%;background:linear-gradient(90deg,var(--purple),#a68bff);border-radius:99px;transition:width .35s}
+.chips{display:flex;gap:4px;overflow-x:auto;padding-top:8px;scrollbar-width:none}
+.chip{flex:0 0 auto;min-width:26px;height:22px;border-radius:7px;border:1px solid var(--line);background:#fff;color:var(--muted);font:600 11px var(--mono);cursor:pointer;display:flex;align-items:center;justify-content:center;position:relative;padding:0 4px}
+.chip::after{content:"";position:absolute;left:4px;right:4px;bottom:2px;height:2px;border-radius:2px;background:var(--c)}
+.chip.on{background:#16161c;color:#fff;border-color:#16161c}
+.chip.done{background:var(--soft)}
+
+.pbody{padding:18px;display:grid;gap:16px}
+.g3{display:grid;grid-template-columns:240px minmax(330px,1fr) minmax(400px,1.15fr);gap:16px}
+.box{background:var(--soft2);border:1px solid var(--line);border-radius:var(--r);padding:14px}
+.box.white{background:#fff}
+.box h5{margin:0 0 10px;font:600 11.5px var(--sans);text-transform:uppercase;letter-spacing:.9px;color:var(--muted);display:flex;align-items:center;gap:8px}
+.box h5 small{text-transform:none;letter-spacing:0;font-weight:500}
+.layers{display:flex;flex-direction:column;gap:5px}
+.layer{border:1px solid var(--line);border-left:4px solid var(--c);border-radius:10px;padding:6px 10px;background:#fff;transition:all .25s;opacity:.55}
+.layer b{display:block;font-size:13px}
+.layer span{font-size:11px;color:var(--muted)}
+.layer.on{opacity:1;box-shadow:0 0 0 2px var(--c),0 8px 20px -10px var(--c);transform:translateX(4px)}
+.layer.past{opacity:.85}
+.stack{display:flex;flex-direction:column-reverse;gap:4px}
+.frame{font:12px var(--mono);padding:5px 9px;border-radius:8px;background:#fff;border:1px solid var(--line);color:#3f3f4a}
+.frame.top{background:#16161c;color:#fff;border-color:#16161c;animation:pop .35s}
+@keyframes pop{from{transform:scale(.94);opacity:.3}to{transform:none;opacity:1}}
+.explain .lay{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;padding:2px 10px;border-radius:99px;background:#fff;border:1px solid var(--line);color:var(--c)}
+.explain h3{margin:8px 0 6px;font-size:20px;letter-spacing:-.4px;line-height:1.25}
+.explain p{margin:7px 0;color:#3b3b45;font-size:14.5px}
+.events{margin-top:10px;border-top:1px dashed var(--line2);padding-top:10px}
+.ev{font:12px var(--mono);padding:4px 9px;border-radius:7px;margin:4px 0;background:#fff;border:1px solid var(--line);border-left:3px solid var(--c,#94a3b8);opacity:0;transform:translateY(4px);transition:all .3s}
+.ev.show{opacity:1;transform:none}
+.noev{font-size:13px;color:var(--muted)}
+.crashbox{display:none;border:1px solid #fecdd3;background:#fff7f8;border-radius:var(--r);padding:14px}
+.crashbox.on{display:block;animation:pop .3s}
+.crashbox h4{margin:0 0 6px;color:#be123c}
+.crashbox table{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:8px}
+.crashbox td,.crashbox th{border-top:1px solid #fde2e6;padding:5px 6px;text-align:left;vertical-align:top}
+.crashbox td.m{font-family:var(--mono);font-size:11.5px}
+.crashbox .diff{background:#ecfdf5}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:13px}
+.kv>div:nth-child(odd){color:var(--muted)}
+.kv>div:nth-child(even){font:12px var(--mono);word-break:break-word}
+.mode{display:inline-block;padding:1px 9px;border-radius:99px;font:600 11px var(--mono)}
+
+.code{background:#0f1117;border-radius:16px;overflow:hidden;border:1px solid #1d2230}
+.code .hd{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid #1d2230;color:#8b93a7;font:12px var(--mono)}
+.code .hd i{width:10px;height:10px;border-radius:50%;background:#ff5f57}.code .hd i:nth-child(2){background:#febc2e}.code .hd i:nth-child(3){background:#28c840}
+.code .hd span{margin-left:8px}
+.code .body{max-height:600px;overflow:auto;padding:8px 0;font:12.5px/1.6 var(--mono);color:#d6deeb}
+.ln{display:flex;white-space:pre;padding-right:12px;border-left:3px solid transparent}
+.ln i{font-style:normal;color:#4b5263;width:38px;text-align:right;padding-right:12px;flex:0 0 auto;user-select:none}
+.ln.hl{background:rgba(196,243,107,.12);border-left-color:var(--lime)}
+.ln.hl i{color:var(--lime)}
+.kw{color:#c792ea}.cm{color:#637190;font-style:italic}.st{color:#c3e88d}.nu{color:#f78c6c}.fn{color:#82aaff}
+
+.g3>*,.g4>*,.pbody>*{min-width:0}
+.g4{display:grid;grid-template-columns:1fr 1.05fr 1.5fr 1fr;gap:16px}
+table.t{width:100%;border-collapse:collapse;font-size:12px}
+table.t th{color:var(--muted);font-weight:500;text-align:left;padding:4px 6px;border-bottom:1px solid var(--line2);font-size:11.5px}
+table.t td{padding:4px 6px;border-bottom:1px solid var(--line);font:11.5px var(--mono)}
+table.t tr.chg td{background:#fefce8}
+table.t td.dim{color:#b0b0bb}
+.note{font-size:12px;color:var(--muted)}
+.logblocks{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
+.logblocks span{font:12px var(--mono);padding:2px 9px;border-radius:7px;background:var(--purple-soft);border:1px solid #d6ccff;color:#4c35d4}
+
+.cache{display:flex;align-items:stretch;overflow-x:auto;padding:8px 2px 14px}
+.hnode{flex:0 0 auto;align-self:center;background:#ecfeff;border:1px dashed var(--bcache);color:var(--bcache);padding:8px 11px;border-radius:10px;font:600 12px var(--mono)}
+.arrow{flex:0 0 auto;align-self:center;color:#b6b6c2;padding:0 4px}
+.buf{flex:0 0 116px;background:#fff;border:1px solid var(--line2);border-radius:14px;padding:8px 10px;position:relative;transition:border-color .2s}
+.buf .bn{font:700 20px var(--mono)}
+.buf .nm{font-size:11px;color:var(--muted);height:17px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.buf .fl{display:flex;flex-wrap:wrap;gap:3px;margin-top:5px}
+.buf .fl span{font:10px var(--mono);padding:0 5px;border-radius:5px;background:var(--soft);color:#55556a}
+.buf .id{position:absolute;right:8px;top:6px;font:10px var(--mono);color:#a6a6b3}
+.buf.empty{background:var(--soft2)} .buf.empty .bn{color:#c4c4cf}
+.buf.pinned{border-color:var(--log);box-shadow:0 0 0 1px var(--log)}
+.buf .dirty{position:absolute;left:8px;bottom:-9px;font:600 9px var(--mono);background:#ffedd5;color:#9a3412;border:1px solid #fdba74;padding:0 6px;border-radius:5px}
+.axis{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.disk{display:flex;gap:6px;overflow-x:auto;padding:4px 2px 6px}
+.dcell{flex:0 0 auto;width:108px;min-height:112px;border-radius:14px;border:1px solid var(--line2);background:#fff;padding:7px 9px;position:relative;border-top:4px solid var(--c)}
+.dcell .rg{font:700 9.5px var(--sans);color:var(--c);text-transform:uppercase;letter-spacing:.6px}
+.dcell .no{font:700 16px var(--mono)}
+.dcell .ct{font-size:10.5px;color:var(--muted);line-height:1.35;margin-top:2px;max-height:56px;overflow:hidden;margin-bottom:12px}
+.dcell.changed{background:#f7fee7}
+.dcell .chg{position:absolute;right:6px;bottom:5px;font:600 8.5px var(--sans);color:#4d7c0f;background:var(--lime);padding:0 5px;border-radius:4px}
+.dgap{flex:0 0 auto;align-self:center;color:#b6b6c2}
+
+.fly{position:fixed;width:14px;height:14px;border-radius:50%;z-index:80;pointer-events:none;box-shadow:0 0 16px 4px currentColor;transition:transform .7s cubic-bezier(.5,.05,.3,1)}
+.fl-hit{animation:fhit 1s}.fl-miss{animation:fmiss 1.2s}.fl-evict{animation:fevict 1.2s}.fl-log{animation:flog 1.1s}.fl-gen{animation:fgen 1.1s}.fl-disk{animation:fdisk 1.1s}
+@keyframes fhit{0%,60%{box-shadow:0 0 0 3px var(--hit),0 0 22px var(--hit)}100%{box-shadow:none}}
+@keyframes fmiss{0%,60%{box-shadow:0 0 0 3px var(--miss),0 0 22px var(--miss)}100%{box-shadow:none}}
+@keyframes fevict{0%,60%{box-shadow:0 0 0 3px var(--evict),0 0 22px var(--evict)}100%{box-shadow:none}}
+@keyframes flog{0%,60%{box-shadow:0 0 0 3px var(--log),0 0 22px var(--log)}100%{box-shadow:none}}
+@keyframes fgen{0%,60%{box-shadow:0 0 0 3px #6e56ff,0 0 18px #a68bff}100%{box-shadow:none}}
+@keyframes fdisk{0%,60%{box-shadow:0 0 0 3px var(--disk),0 0 22px var(--disk)}100%{box-shadow:none}}
+
+/* ---------- lab ---------- */
+.labgrid{display:grid;grid-template-columns:minmax(440px,1.2fr) minmax(380px,1fr);gap:16px}
+.card{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:20px;box-shadow:var(--shadow)}
+.card h4{margin:0 0 6px;font-size:16px}
+.labctl{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:12px 0}
+.labctl input{width:76px;border:1px solid var(--line2);border-radius:99px;padding:7px 12px;font:14px var(--mono)}
+.qb{border:1px solid var(--line2);background:var(--soft2);border-radius:9px;padding:4px 9px;font:600 12px var(--mono);cursor:pointer}
+.qb:hover{background:#fff}
+.lstats{display:flex;gap:10px;flex-wrap:wrap;margin:4px 0 6px}
+.lstats div{background:var(--soft2);border:1px solid var(--line);border-radius:12px;padding:6px 12px;font-size:12px;color:var(--muted)}
+.lstats b{display:block;font:700 18px var(--mono);color:var(--text)}
+.buf.scanF{border-color:#3b82f6;box-shadow:0 0 0 2px #93c5fd}
+.buf.scanB{border-color:#f97316;box-shadow:0 0 0 2px #fdba74}
+#labCache .buf{flex-basis:104px}
+.holders .h{display:flex;align-items:center;gap:6px;padding:7px 10px;border-radius:12px;background:var(--soft2);border:1px solid var(--line);margin:5px 0;font-size:13px;flex-wrap:wrap}
+.msgs{max-height:240px;overflow:auto;font:12px var(--mono)}
+.msgs div{padding:5px 8px;border-bottom:1px solid var(--line)}
+.exps{margin:0;padding-left:18px;color:#3b3b45;font-size:13.5px}
+.exps li{margin:4px 0}
+
+/* ---------- reference ---------- */
+.refgrid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.flags label{display:flex;align-items:center;gap:10px;padding:5px 0;font-size:14px;cursor:pointer}
+.flags input{width:16px;height:16px;accent-color:var(--purple)}
+.flagout{margin-top:10px;padding:12px;border-radius:14px;background:var(--soft2);border:1px solid var(--line);font-size:13.5px}
+.struct{font:12px/1.55 var(--mono);background:#0f1117;color:#d6deeb;border-radius:12px;padding:10px 12px;margin:8px 0;white-space:pre;overflow-x:auto}
+.diskbar{display:flex;height:52px;border-radius:14px;overflow:hidden;margin:10px 0;font-size:11px}
+.diskbar div{display:flex;align-items:center;justify-content:center;color:#111;font-weight:600;text-align:center;padding:0 3px;line-height:1.2}
+.outline{columns:2;column-gap:24px;font-size:13px}
+.outline .grp{break-inside:avoid;margin-bottom:14px}
+.outline .grp b{display:block;margin-bottom:4px}
+.outline a{display:block;color:#4c35d4;text-decoration:none;cursor:pointer;padding:1px 0;font-size:12.5px}
+.outline a:hover{text-decoration:underline}
+.outline a span{color:var(--muted);font:11px var(--mono);margin-right:6px}
+
+/* ---------- faq ---------- */
+.faq{max-width:860px;margin:0 auto}
+.qa{background:#fff;border:1px solid var(--line);border-radius:16px;margin:10px 0;box-shadow:var(--shadow);overflow:hidden}
+.qa summary{list-style:none;cursor:pointer;padding:16px 20px;font-weight:600;display:flex;align-items:center;gap:12px}
+.qa summary::-webkit-details-marker{display:none}
+.qa summary .tag{font:600 11px var(--mono);color:var(--purple);background:var(--purple-soft);padding:2px 8px;border-radius:99px;flex:0 0 auto}
+.qa summary::after{content:"+";margin-left:auto;font-size:20px;color:var(--muted);transition:transform .2s}
+.qa[open] summary::after{transform:rotate(45deg)}
+.qa .ans{padding:0 20px 18px;color:#3b3b45;font-size:14.5px}
+.qa .ans p{margin:6px 0}
+
+footer{border-top:1px solid var(--line);margin-top:90px;background:#fff}
+footer .in{max-width:1240px;margin:0 auto;padding:34px 22px;display:flex;gap:30px;flex-wrap:wrap;justify-content:space-between;color:var(--muted);font-size:13.5px}
+footer a{color:var(--text)}
+
+@media (max-width:1250px){.g3{grid-template-columns:220px 1fr}.g3 .codecol{grid-column:1/-1}.g4{grid-template-columns:1fr 1fr}}
+@media (max-width:900px){.nav .links{display:none}.stats{grid-template-columns:1fr 1fr}.preview{grid-template-columns:1fr}.g3,.g4,.labgrid,.refgrid{grid-template-columns:1fr}.outline{columns:1}.pbar{top:53px}}
+
+</style>
+</head>
+<body>
+<div class="announce">7 animated walkthroughs of the xv6-riscv file system, from <b>open()</b> to crash recovery <a href="#player">Start →</a></div>
+<nav class="nav"><div class="in">
+  <a class="logo" href="#top"><span class="mk">fs</span>xv6 FS Visualizer</a>
+  <div class="links">
+    <a href="#scenarios">Walkthroughs</a><a href="#player">Player</a><a href="#lab">Cache lab</a><a href="#reference">Reference</a><a href="#faq">Exam Q&amp;A</a>
+  </div>
+  <div class="sp"></div>
+  <a class="btn sm" href="https://github.com/mit-pdos/xv6-riscv" target="_blank" rel="noopener">xv6-riscv ↗</a>
+  <a class="btn primary sm" href="#player">Start ▶</a>
+</div></nav>
+
+<header class="hero" id="top">
+  <span class="pill"><b>New</b> xv6-riscv · Chapter 8 · File system</span>
+  <h1>Watch the <span class="grad">xv6 file system</span> work, one line at a time</h1>
+  <p class="lead">Seven animated system calls, each traced through every layer from your <code>open()</code> down to the disk. Every step shows the real kernel code, the buffer cache, the inode table, the log, and what a power failure at that moment would do.</p>
+  <div class="cta">
+    <a class="btn primary" href="#player">▶ Start with open()</a>
+    <a class="btn" href="#scenarios">Browse walkthroughs</a>
+    <a class="btn lime" href="#lab">Try the cache lab</a>
+  </div>
+  <div class="stats">
+    <div class="stat"><div class="v" id="statScen">7</div><div class="l">walkthroughs, one story</div></div>
+    <div class="stat"><div class="v" id="statSteps">100+</div><div class="l">animated steps</div></div>
+    <div class="stat"><div class="v">9</div><div class="l">layers, user → disk</div></div>
+    <div class="stat"><div class="v" id="statFn">40+</div><div class="l">real kernel functions</div></div>
+  </div>
+  <div class="preview">
+    <div class="pcard"><h4>Every layer lights up</h4><div class="s">See which part of the kernel is working right now.</div>
+      <div class="ladder" id="ladder"></div></div>
+    <div class="pcard"><h4>A live LRU buffer cache</h4><div class="s">Hits, misses, recycled buffers and pinned blocks.</div>
+      <div class="mini-lru"><span>34</span><span class="h">60</span><span>47</span><span class="p">35</span><span>33</span><span>2</span><span>1</span><span style="opacity:.4">—</span></div>
+      <div class="legend" style="margin-top:14px"><span><i style="background:#86efac"></i>cache hit</span><span><i style="background:#c4b8ff"></i>pinned by the log</span></div></div>
+    <div class="pcard"><h4>Crash anywhere</h4><div class="s">See exactly what survives a reboot.</div>
+      <div class="mini-log"><span class="k">write_log</span>()  → slots 3..7<br><span class="k">write_head</span>() → n=5  <span class="ok">★ commit</span><br>⚡ power fails<br><span class="k">recover_from_log</span>()<br><span class="ok">✓ /a/b exists</span></div></div>
+  </div>
+</header>
+
+<section class="sec" id="scenarios">
+  <span class="eyebrow">◆ walkthroughs</span>
+  <h2>One program, seven system calls</h2>
+  <p class="sub">Each walkthrough picks up exactly where the previous one ended. The file created by ① gets data in ②, is read in ③, closed in ④, and deleted in ⑤. Its inode and block are then reused in ⑥, and ⑦ crashes the machine during ⑥'s commit.</p>
+  <div class="gallery" id="gallery"></div>
+</section>
+
+<section class="sec wide" id="player">
+  <div class="center" style="margin-bottom:26px">
+    <span class="eyebrow">▶ player</span>
+    <h2>Step through the kernel</h2>
+    <p class="sub">Use ← → to step and Space to play. Click any chip to jump to that step. Press <b>⚡ Crash here</b> on any step to see what the disk looks like after a reboot.</p>
+  </div>
+  <div class="player">
+    <div class="pbar">
+      <div class="stabs" id="stabs"></div>
+      <div class="ctrls">
+        <button class="btn sm" id="bFirst" title="Home">⏮</button>
+        <button class="btn sm" id="bPrev" title="←">◀ Prev</button>
+        <button class="btn sm primary" id="bPlay" title="Space">▶ Play</button>
+        <button class="btn sm" id="bNext" title="→">Next ▶</button>
+        <span class="counter" id="counter"></span>
+        <select id="speed" aria-label="speed"><option value="0.6">Slow</option><option value="1" selected>Normal</option><option value="1.8">Fast</option></select>
+        <button class="btn sm crash" id="bCrash">⚡ Crash here</button>
+        <span class="grow"></span>
+        <button class="btn sm" id="bNextScen">Next walkthrough →</button>
+      </div>
+      <div class="progress"><i id="prog"></i></div>
+      <div class="chips" id="chips"></div>
+    </div>
+    <div class="pbody">
+      <div class="g3">
+        <div style="display:grid;gap:16px;align-content:start">
+          <div class="box"><h5>Layers</h5><div class="layers" id="layers"></div></div>
+          <div class="box"><h5>Call stack <small>(top = running)</small></h5><div class="stack" id="stack"></div></div>
+        </div>
+        <div style="display:grid;gap:16px;align-content:start">
+          <div class="box white explain" id="explain"></div>
+          <div class="crashbox" id="crash"></div>
+          <div class="box"><h5>CPU registers &amp; variables</h5><div class="kv" id="locals"></div></div>
+        </div>
+        <div class="codecol">
+          <div class="code"><div class="hd"><i></i><i></i><i></i><span id="codefile"></span></div><div class="body" id="code"></div></div>
+          <div class="note" style="margin-top:8px">Highlighted lines are what this step does. The code is from <span class="mono">mit-pdos/xv6-riscv</span>, lightly trimmed.</div>
+        </div>
+      </div>
+      <div class="g4">
+        <div class="box"><h5>p-&gt;ofile[] <small>per process</small></h5><div id="ofile"></div></div>
+        <div class="box"><h5>ftable.file[] <small>global</small></h5><div id="ftable"></div></div>
+        <div class="box"><h5>itable.inode[] <small>in-memory inodes</small></h5><div id="itable"></div></div>
+        <div class="box" id="logPanel"><h5>Log <small>log.c</small></h5><div id="log"></div></div>
+      </div>
+      <div class="box">
+        <h5>Buffer cache <small>bcache: circular doubly linked list · 10 buffers shown (real NBUF = 30)</small></h5>
+        <div class="cache" id="cache"></div>
+        <div class="axis"><span>← head.next = most recently used · scan 1 searches →</span><span>← scan 2 recycles from here · head.prev = LRU →</span></div>
+        <div class="legend"><span><i style="background:var(--hit)"></i>cache hit</span><span><i style="background:var(--miss)"></i>miss → disk read</span><span><i style="background:var(--evict)"></i>LRU recycled</span><span><i style="background:var(--log)"></i>log_write / pinned</span><span><i style="background:var(--disk)"></i>bwrite → disk</span><span><i style="background:#fdba74"></i>dirty = differs from disk</span></div>
+      </div>
+      <div class="box">
+        <h5>Disk <small>virtio · 1 block = 1024 bytes · boot | super | log | inodes | bitmap | data</small></h5>
+        <div class="disk" id="disk"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="lab">
+  <span class="eyebrow">⌬ cache lab</span>
+  <h2>Play with bio.c yourself</h2>
+  <p class="sub">Call <code>bread(b)</code> on any block and watch <code>bget</code>'s two scans: <b style="color:#3b82f6">forward from the MRU end</b> for a cached copy, then <b style="color:#f97316">backward from the LRU end</b> for a buffer with <code>refcnt == 0</code> to recycle.</p>
+  <div class="labgrid">
+    <div style="display:grid;gap:16px;align-content:start">
+      <div class="card">
+        <h4>Buffer cache (6 buffers)</h4>
+        <div class="labctl">
+          <input id="labBlock" type="number" value="13" min="0" max="1999" aria-label="block number">
+          <button class="btn sm primary" id="labRead">bread(b)</button>
+          <span class="note">quick:</span><span id="labQuick"></span>
+          <button class="btn sm" id="labReset">Reset</button>
+        </div>
+        <div class="lstats"><div><b id="sHit">0</b>hits</div><div><b id="sMiss">0</b>misses</div><div><b id="sDisk">0</b>disk reads</div><div><b id="sWr">0</b>disk writes</div></div>
+        <div class="cache" id="labCache"></div>
+        <div class="axis"><span>MRU ←</span><span>→ LRU</span></div>
+      </div>
+      <div class="card">
+        <h4>Threads holding or waiting for buffers</h4>
+        <div class="holders" id="labHolders"></div>
+        <h4 style="margin-top:14px">Pinned by the log (bpin)</h4>
+        <div class="holders" id="labPins"></div>
+      </div>
+      <div class="card">
+        <h4>Experiments</h4>
+        <ol class="exps">
+          <li><b>Hit vs miss:</b> bread(10), brelse, bread(10) again. The second read never touches the disk.</li>
+          <li><b>LRU order:</b> read and release 20, 21, 22, 23. The far-right buffer is always the next to be recycled.</li>
+          <li><b>Two threads, one block:</b> bread(10) twice without brelse. The second thread <i>waits</i> (refcnt = 2), and there is still only one copy.</li>
+          <li><b>Pinning:</b> bread(30), log_write → bpin, then brelse. refcnt stays 1, so the buffer can't be evicted until it's unpinned.</li>
+          <li><b>panic:</b> hold or pin all 6 buffers, then read a new block.</li>
+        </ol>
+      </div>
+    </div>
+    <div style="display:grid;gap:16px;align-content:start">
+      <div class="code"><div class="hd"><i></i><i></i><i></i><span>kernel/bio.c</span></div><div class="body" id="labCode" style="max-height:520px"></div></div>
+      <div class="card"><h4>What happened</h4><div class="msgs" id="labMsgs"></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="reference">
+  <span class="eyebrow">≡ reference</span>
+  <h2>Flags, layout, structs, every function</h2>
+  <p class="sub">The constants and data structures used in the walkthroughs, plus a clickable outline of every step.</p>
+  <div class="refgrid">
+    <div class="card"><h4>Flags calculator <span class="note">kernel/fcntl.h</span></h4><div class="flags" id="flags"></div><div class="flagout" id="flagout"></div></div>
+    <div class="card"><h4>Disk layout <span class="note">made by mkfs · FSSIZE = 2000</span></h4>
+      <div class="diskbar">
+        <div style="background:#e5e7eb;flex:1">0<br>boot</div><div style="background:#f3f4f6;flex:1">1<br>super</div>
+        <div style="background:#e9d5ff;flex:6">2 … 32<br>log: header + 30</div><div style="background:#bbf7d0;flex:4">33 … 45<br>inodes, 16 / block</div>
+        <div style="background:#fde68a;flex:1">46<br>bmap</div><div style="background:#a5f3fc;flex:14">47 … 1999<br>data blocks</div>
+      </div>
+      <p class="note"><code>IBLOCK(i) = i / IPB + inodestart</code>, where <code>IPB = 1024 / sizeof(dinode) = 16</code>. So inode 24 is in block 34 at slot 8, and inode 32 is in block 35 at slot 0. One bitmap block holds 8192 bits (BPB), enough for the whole disk. Blocks 47 and 60 and inodes 24 and 32 belong to an example disk image.</p>
+      <h4 style="margin-top:14px">Constants</h4>
+      <div class="kv"><div>BSIZE</div><div>1024</div><div>NDIRECT / NINDIRECT</div><div>12 / 256 → max file 268 KB</div><div>LOGSIZE / MAXOPBLOCKS</div><div>30 / 10</div><div>NBUF</div><div>30 (= MAXOPBLOCKS × 3)</div><div>NINODE / NFILE / NOFILE</div><div>50 / 100 / 16</div><div>DIRSIZ</div><div>14</div></div>
+    </div>
+    <div class="card"><h4>Data structures</h4><div id="structs"></div></div>
+    <div class="card"><h4>Outline: click to jump</h4><div class="outline" id="outline"></div></div>
+    <div class="card" style="grid-column:1/-1"><h4>Every function in these walkthroughs</h4><div id="gloss" style="overflow-x:auto"></div></div>
+  </div>
+</section>
+
+<section class="sec" id="faq">
+  <div class="center"><span class="eyebrow">? exam Q&amp;A</span><h2>Questions examiners like to ask</h2><p class="sub">Each answer points to the walkthrough step where you can watch it happen.</p></div>
+  <div class="faq" id="faqList"></div>
+</section>
+
+<footer><div class="in">
+  <div><b style="color:var(--text)">xv6 FS Visualizer</b><br>An educational tool for the xv6-riscv file system (MIT 6.1810 / OS courses).</div>
+  <div>Code excerpts: <a href="https://github.com/mit-pdos/xv6-riscv" target="_blank" rel="noopener">mit-pdos/xv6-riscv</a> (MIT License)<br>Read along: <a href="https://pdos.csail.mit.edu/6.S081/2022/xv6/book-riscv-rev3.pdf" target="_blank" rel="noopener">xv6 book, Chapter 8</a></div>
+  <div>Block and inode numbers are an example image.<br>Simplified: cache size, and one bread per block in scans.</div>
+</div></footer>
+
+<script>
+/* =====================================================================
+   xv6 file system simulator — pure logic, no DOM.
+   Models: disk blocks (structured), buffer cache (bio.c), inode table,
+   file table, per-process fd table, and the log (log.c).
+   ===================================================================== */
+const LAYERS = [
+  {k:'user',  n:'User program',    d:'your C code, usys.S stubs'},
+  {k:'trap',  n:'Trap / syscall',  d:'ecall, usertrap, syscall()'},
+  {k:'fd',    n:'File descriptor', d:'sysfile.c, file.c'},
+  {k:'path',  n:'Pathname',        d:'namei, nameiparent, namex'},
+  {k:'dir',   n:'Directory',       d:'dirlookup, dirlink'},
+  {k:'inode', n:'Inode',           d:'iget, ilock, ialloc, bmap, readi, writei'},
+  {k:'log',   n:'Logging',         d:'begin_op, log_write, end_op'},
+  {k:'bcache',n:'Buffer cache',    d:'bread, bget, brelse, bwrite'},
+  {k:'disk',  n:'Disk',            d:'virtio_disk_rw'},
+];
+const LCOLOR = {user:'var(--user)',trap:'var(--trap)',fd:'var(--fd)',path:'var(--path)',dir:'var(--dir)',inode:'var(--inode)',log:'var(--log)',bcache:'var(--bcache)',disk:'var(--disk)'};
+
+const LOGSTART = 2;
+const IBLK = i => 33 + Math.floor(i/16);
+const DISK_ORDER = [0,1,2,3,4,5,6,7,'…',33,34,35,'…',46,47,'…',60,61,'…'];
+const range = (a,b)=>{const r=[];for(let i=a;i<b;i++)r.push(i);return r;};
+const clone = o => o==null?o:JSON.parse(JSON.stringify(o));
+
+function initDisk(){
+  const d = {};
+  d[0]  = {k:'boot'};
+  d[1]  = {k:'super'};
+  d[2]  = {k:'loghdr', n:0, blocks:[]};
+  for(const b of [3,4,5,6,7]) d[b] = {k:'logslot', home:null, data:null};
+  d[33] = {k:'inodes', lo:0,  full:true, di:{1:{type:'T_DIR',nlink:1,size:512,addrs:[47]}}};
+  d[34] = {k:'inodes', lo:16, full:true, di:{21:{type:'T_DEVICE',nlink:1,size:0,addrs:[]}, 24:{type:'T_DIR',nlink:1,size:64,addrs:[60]}}};
+  d[35] = {k:'inodes', lo:32, full:false, di:{}};
+  d[46] = {k:'bitmap', used: range(47,61)};
+  d[47] = {k:'dir', ents:[['.',1],['..',1],['README',2],['a',24]]};
+  d[60] = {k:'dir', ents:[['.',24],['..',1],['x.txt',30],['',0]]};
+  d[61] = {k:'raw', text:'old garbage bytes'};
+  return d;
+}
+const INIT_DISK = initDisk();
+
+function kindOf(b){
+  if(b===0) return 'boot'; if(b===1) return 'super'; if(b===2) return 'loghdr';
+  if(b>=3&&b<=32) return 'log'; if(b>=33&&b<=45) return 'inode'; if(b===46) return 'bitmap'; return 'data';
+}
+function blockName(b, c){
+  if(b===0) return 'boot'; if(b===1) return 'superblock'; if(b===2) return 'log header';
+  if(b>=3&&b<=32) return `log slot ${b-3}`;
+  if(b>=33&&b<=45){const lo=(b-33)*16; return `dinodes ${lo}–${lo+15}`;}
+  if(b===46) return 'bitmap';
+  if(c){ if(c.k==='dir') return b===47?'/ dir data':b===60?'/a dir data':'dir data';
+         if(c.k==='file') return 'file data'; if(c.k==='zero') return 'zeroed'; }
+  return b===47?'/ dir data':b===60?'/a dir data':'data';
+}
+function ranges(a){ if(!a.length) return 'none'; const s=[...a].sort((x,y)=>x-y); const out=[]; let st=s[0],pr=s[0];
+  for(let i=1;i<=s.length;i++){ if(s[i]===pr+1){pr=s[i];continue;} out.push(st===pr?`${st}`:`${st}–${pr}`); st=pr=s[i]; } return out.join(', '); }
+function describe(b, c, hdr){
+  if(!c) return '';
+  switch(c.k){
+    case 'boot': return 'unused by the file system';
+    case 'super': return 'size 2000 · nlog 30 · logstart 2 · inodestart 33 · bmapstart 46';
+    case 'loghdr': return c.n? `n = ${c.n} → [${c.blocks.join(', ')}]` : 'n = 0 (no committed transaction)';
+    case 'logslot': {
+      if(c.home==null) return '(empty)';
+      const idx=b-3; const live = hdr && idx < hdr.n;
+      return `copy of #${c.home}${live?'':' · stale (n says ignore)'}`;
+    }
+    case 'inodes': {
+      const parts = Object.keys(c.di).map(i=>{const d=c.di[i]; return `#${i} ${d.type} nlink ${d.nlink} size ${d.size}${d.addrs.length?` → [${d.addrs.join(',')}]`:''}`;});
+      return (parts.join(' · ')||'') + (c.full?' · others used':(parts.length?' · rest free':'all free'));
+    }
+    case 'bitmap': return `data blocks in use: ${ranges(c.used)}`;
+    case 'dir': return c.ents.map(([n,i])=> i? `${n}→${i}` : '∅').join(' | ');
+    case 'file': return `"${c.text}"`;
+    case 'zero': return '(all zeros)';
+    case 'raw': return c.text;
+  }
+  return '';
+}
+
+function initState(){
+  const disk = initDisk();
+  const pre = [47,33,2,1];
+  const cache = [];
+  for(let i=0;i<10;i++){ const b = i<pre.length?pre[i]:null; cache.push({id:i, b, valid:b!==null?1:0, ref:0, c:b!==null?clone(disk[b]):null}); }
+  const E = ()=>({inum:null, ref:0, valid:0});
+  return {
+    mode:'user', regs:{a0:'—',a1:'—',a2:'—',a7:'—'}, locals:{}, user:{},
+    disk, cache,
+    log:{outstanding:0, committing:0, n:0, blocks:[]},
+    itable:[
+      {inum:1, name:'/', ref:1, valid:1, locked:0, type:'T_DIR', nlink:1, size:512, addrs:[47]},
+      {inum:21, name:'console', ref:1, valid:1, locked:0, type:'T_DEVICE', nlink:1, size:0, addrs:[]},
+      E(),E(),E(),E(),E(),E()
+    ],
+    ftable:[{ref:3,type:'FD_DEVICE',ip:21,off:'—',r:1,w:1},{ref:0},{ref:0},{ref:0}],
+    ofile:[0,0,0,null,null,null],
+  };
+}
+
+/* ---------------- buffer cache (bio.c) ---------------- */
+function bget(s,b,ev){
+  for(const x of s.cache){ if(x.b===b){ x.ref++; ev.push({t:'hit',b,txt:`bread(${b}) → bget scan 1 finds it: cache HIT, no disk I/O`}); return x; } }
+  for(let j=s.cache.length-1;j>=0;j--){
+    const x=s.cache[j];
+    if(x.ref===0){
+      if(x.b!==null) ev.push({t:'evict',b,txt:`bget scan 2: LRU buf[${x.id}] (held block ${x.b}, refcnt 0) recycled for block ${b}`});
+      x.b=b; x.valid=0; x.ref=1; x.c=null; return x;
+    }
+  }
+  throw new Error('panic: bget: no buffers');
+}
+function bread(s,b,ev){ const x=bget(s,b,ev); if(!x.valid){ x.c=clone(s.disk[b]); x.valid=1; ev.push({t:'miss',b,txt:`bread(${b}) → MISS → virtio_disk_rw(b, 0) reads block ${b} from disk`}); } return x; }
+function brelse(s,x){ x.ref--; if(x.ref===0){ const i=s.cache.indexOf(x); s.cache.splice(i,1); s.cache.unshift(x); } }
+function bwrite(s,x,ev){ s.disk[x.b]=clone(x.c); ev.push({t:'dwrite',b:x.b,txt:`bwrite(${x.b}) → virtio_disk_rw(b, 1) writes block ${x.b} to disk`}); }
+function touch(s,b,ev){ brelse(s, bread(s,b,ev)); }
+
+/* ---------------- log (log.c) ---------------- */
+function logWrite(s,x,ev){
+  const L=s.log;
+  if(L.blocks.includes(x.b)) ev.push({t:'absorb',b:x.b,txt:`log_write(${x.b}) → already in the header: ABSORBED (n stays ${L.n})`});
+  else { L.blocks.push(x.b); L.n++; x.ref++; ev.push({t:'log',b:x.b,txt:`log_write(${x.b}) → header block[${L.n-1}] = ${x.b}, n = ${L.n}, bpin (refcnt++)`}); }
+}
+function writeLog(s,ev){
+  s.log.blocks.forEach((blk,t)=>{ const to=bread(s,LOGSTART+1+t,ev); const from=bread(s,blk,ev);
+    to.c={k:'logslot',home:blk,data:clone(from.c)}; bwrite(s,to,ev); brelse(s,from); brelse(s,to); });
+}
+function writeHead(s,ev){ const x=bread(s,LOGSTART,ev); x.c={k:'loghdr',n:s.log.n,blocks:[...s.log.blocks]}; bwrite(s,x,ev); brelse(s,x); }
+function installTrans(s,ev,recovering){
+  s.log.blocks.forEach((blk,t)=>{ const l=bread(s,LOGSTART+1+t,ev); const d=bread(s,blk,ev);
+    d.c=clone(l.c.data); bwrite(s,d,ev);
+    if(!recovering){ d.ref--; ev.push({t:'flash',sel:`[data-buf-block="${blk}"]`,cls:'fl-gen',txt:`bunpin(${blk}) → refcnt--`}); }
+    brelse(s,l); brelse(s,d); });
+}
+function eraseLog(s,ev){ s.log.n=0; s.log.blocks=[]; writeHead(s,ev); }
+
+/* ---------------- inodes (fs.c) ---------------- */
+function iget(s,inum,name){
+  let empty=null;
+  for(const ip of s.itable){ if(ip.ref>0 && ip.inum===inum){ ip.ref++; return ip; } if(!empty && ip.ref===0) empty=ip; }
+  if(!empty) throw new Error('panic: iget: no inodes');
+  Object.assign(empty,{inum,name,ref:1,valid:0,locked:0,type:'?',nlink:'?',size:'?',addrs:[]});
+  return empty;
+}
+function I(s,inum){ return s.itable.find(ip=>ip.ref>0&&ip.inum===inum) || [...s.itable].reverse().find(ip=>ip.inum===inum); }
+function ilock(s,ip,ev){
+  ip.locked=1;
+  if(!ip.valid){ const x=bread(s,IBLK(ip.inum),ev); const d=x.c.di[ip.inum];
+    Object.assign(ip,{type:d.type,nlink:d.nlink,size:d.size,addrs:[...d.addrs]}); brelse(s,x); ip.valid=1; }
+}
+function iupdate(s,ip,ev){
+  const x=bread(s,IBLK(ip.inum),ev);
+  if(ip.type===0) delete x.c.di[ip.inum]; else x.c.di[ip.inum]={type:ip.type,nlink:ip.nlink,size:ip.size,addrs:[...ip.addrs]};
+  logWrite(s,x,ev); brelse(s,x);
+}
+function balloc(s,ev){
+  const x=bread(s,46,ev); let b=47; while(x.c.used.includes(b)) b++;
+  x.c.used.push(b); x.c.used.sort((p,q)=>p-q); logWrite(s,x,ev); brelse(s,x); return b;
+}
+function bzero(s,b,ev){ const x=bread(s,b,ev); x.c={k:'zero'}; logWrite(s,x,ev); brelse(s,x); }
+function bfree(s,b,ev){ const x=bread(s,46,ev); x.c.used=x.c.used.filter(v=>v!==b); logWrite(s,x,ev); brelse(s,x); }
+/* path walk "/" → "a": returns /a locked (as namex + ilock(dp) leave it) */
+function walkToA(s,ev){
+  const r=iget(s,1,'/'); r.locked=1; touch(s,47,ev);
+  const a=iget(s,24,'/a'); r.locked=0; r.ref--; ilock(s,a,ev); return a;
+}
+const fl = (sel,txt,cls='fl-gen') => ({t:'flash',sel,cls,txt});
+
+/* ---------------- recovery preview for the crash button ---------------- */
+function recovered(disk){
+  const d=clone(disk); const h=d[2];
+  if(h.n>0){ h.blocks.slice(0,h.n).forEach((blk,t)=>{ d[blk]=clone(d[LOGSTART+1+t].data); }); d[2]={k:'loghdr',n:0,blocks:[]}; }
+  return d;
+}
+function facts(d){
+  const di32 = d[35].di[32], di24=d[34].di[24];
+  return [
+    ['/a entries (block 60)', describe(60,d[60])],
+    ['inode #32 (block 35)', di32?`${di32.type}, nlink ${di32.nlink}, size ${di32.size}${di32.addrs.length?`, addrs [${di32.addrs}]`:''}`:'free (type 0)'],
+    ['inode #24 = /a', `nlink ${di24.nlink}, size ${di24.size}`],
+    ['bitmap (block 46)', describe(46,d[46])],
+    ['block 61', describe(61,d[61])],
+  ];
+}
+function crashOutcome(s){
+  const hdr=s.disk[2]; const replay=hdr.n>0; const r=recovered(s.disk);
+  return {replay, hdr, inflight:s.log.n, before:facts(s.disk), after:facts(r)};
+}
+
+/* =====================================================================
+   SCENARIOS
+   ===================================================================== */
+const K  = ['usertrap','syscall','sys_open'];
+const CR = [...K,'create'];
+const NM = [...CR,'nameiparent','namex'];
+
+function commitSteps(base, blocks, what){
+  return [
+    {layer:'log', title:'commit ① write_log: cache → log slots on disk', stack:[...base,'end_op','commit','write_log'], code:'write_log',
+     hl:['struct buf *to = bread(log.dev, log.start+tail+1);','struct buf *from = bread(log.dev, log.lh.block[tail]);','memmove(to->data, from->data, BSIZE);','bwrite(to);'],
+     explain:`<p>Same protocol as walkthrough ① (steps 33–36). The logged blocks <b>${blocks}</b> are copied from the cache into log slots 3, 4, … with <code>bwrite</code>. Log blocks pass through the buffer cache too, so LRU buffers may get recycled.</p><p>The on-disk header still says <b>n = 0</b>, so a crash right now would lose ${what} completely and cleanly.</p>`,
+     apply(s,ev){ s.log.outstanding=0; s.log.committing=1; writeLog(s,ev); }},
+    {layer:'disk', title:'commit ② write_head — the COMMIT POINT', stack:[...base,'end_op','commit','write_head'], code:'write_head', hl:['hb->n = log.lh.n;','bwrite(buf);'],
+     explain:`<p>One write of block 2 with <code>n = ${blocks.split(',').length}</code>. From this moment ${what} is <b>durable</b>: if power fails now, <code>recover_from_log()</code> at boot replays the log. Press <b>⚡ Crash here</b> on this step and on the step before to compare.</p>`,
+     apply(s,ev){ writeHead(s,ev); }},
+    {layer:'disk', title:'commit ③ install_trans: log → home blocks, bunpin', stack:[...base,'end_op','commit','install_trans'], code:'install_trans',
+     hl:['memmove(dbuf->data, lbuf->data, BSIZE);','bwrite(dbuf);','bunpin(dbuf);'],
+     explain:`<p>Each block is written to its real location: ${blocks}. <code>bunpin</code> drops the extra refcnt from <code>log_write</code>, so these buffers can be recycled again.</p>`,
+     apply(s,ev){ installTrans(s,ev,false); }},
+    {layer:'disk', title:'commit ④ n = 0, write_head: log erased', stack:[...base,'end_op','commit','write_head'], code:'commit', hl:['log.lh.n = 0;','Erase the transaction from the log'],
+     explain:`<p>The header goes back to <b>n = 0</b> before any later transaction can reuse the slots. The slot contents are still on disk but marked stale. <code>committing = 0</code> wakes any waiting <code>begin_op</code>.</p>`,
+     apply(s,ev){ eraseLog(s,ev); s.log.committing=0; }},
+  ];
+}
+
+/* ---------- ① open ---------- */
+const S_OPEN = [
+{layer:'user', title:'The user program calls open()', stack:['main()  [user]'], code:'story', hl:['int fd = open'],
+ explain:`<p>The C wrapper <code>open()</code> takes its arguments in registers. <b>a0</b> holds the pointer to <code>"/a/foo.txt"</code> and <b>a1</b> holds the flags: <code>O_CREATE | O_RDWR = 0x200 | 0x002 = 0x202</code>.</p><p>Note: xv6 has no <code>O_CREAT</code>, only <code>O_CREATE</code>. Because <code>O_RDONLY</code> is 0, <code>O_RDONLY | O_WRONLY</code> gives a <b>write-only</b> file. The flags calculator in the Reference section shows the result for any combination.</p>`,
+ apply(s){ s.regs={a0:'→ "/a/foo.txt" (user VA)', a1:'0x202', a2:'—', a7:'—'}; }},
+{layer:'trap', title:'usys.S stub: a7 = 15, then ecall', stack:['main()  [user]','open  [usys.S]'], code:'usys', hl:['li a7, SYS_open','ecall'],
+ explain:`<p><code>open()</code> is a 3-instruction stub generated by <span class="mono">usys.pl</span>. It loads the system call number <b>15</b> (<code>SYS_open</code>) into <b>a7</b> and executes <code>ecall</code>.</p><p><code>ecall</code> raises an exception. The CPU switches from <b>user mode</b> to <b>supervisor mode</b> and jumps to <code>stvec</code>. The arguments stay in a0 and a1.</p>`,
+ apply(s){ s.regs.a7='15 (SYS_open)'; }},
+{layer:'trap', title:'Trap into the kernel: uservec → usertrap()', stack:['uservec  [trampoline]','usertrap'], code:'usertrap', hl:['r_scause() == 8','epc += 4','syscall();'],
+ explain:`<p><b>uservec</b> lives in the trampoline page, which is mapped at the same address in the user and kernel page tables. It saves all 32 user registers into <code>p-&gt;trapframe</code>, switches to the kernel page table and kernel stack, and jumps to <code>usertrap()</code>.</p><p><code>scause == 8</code> means "ecall from user mode". The saved pc is advanced by 4 so the user program resumes <i>after</i> the ecall.</p>`,
+ apply(s){ s.mode='kernel'; }},
+{layer:'trap', title:'syscall() dispatches on a7', stack:['usertrap','syscall'], code:'syscall', hl:['num = p->trapframe->a7','syscalls[num]()'],
+ explain:`<p><code>syscalls[15] = sys_open</code>. Whatever <code>sys_open</code> returns is stored in <code>p-&gt;trapframe-&gt;a0</code>, which becomes the return value of <code>open()</code> in user space.</p>`,
+ apply(){}},
+{layer:'fd', title:'sys_open fetches its arguments', stack:[...K], code:'sys_open', hl:['argint(1','argstr(0'],
+ explain:`<p>System call handlers take no C parameters. They read the saved registers instead. <code>argint(1)</code> reads a1. <code>argstr(0)</code> calls <code>copyinstr()</code>, which <b>walks the user page table</b> to copy the string into kernel memory. The kernel can't dereference a user pointer directly because it runs on a different page table.</p>`,
+ apply(s){ s.locals={path:'"/a/foo.txt"  (kernel copy)', omode:'0x202  O_CREATE|O_RDWR'}; }},
+{layer:'log', title:'begin_op(): start a transaction', stack:[...K,'begin_op'], code:'begin_op', hl:['log.committing','else if(log.lh.n','log.outstanding += 1;'],
+ explain:`<p>Creating a file changes <b>several blocks</b>: a new inode, the parent directory's entries, and the parent's inode. They must change <b>atomically</b>. <code>begin_op</code> waits if a commit is running or if the log might fill up (each operation reserves <code>MAXOPBLOCKS = 10</code> of the 30 slots), then does <code>outstanding++</code>.</p><p>Nothing has been written to disk yet.</p>`,
+ apply(s,ev){ s.log.outstanding=1; ev.push(fl('#logPanel','log.outstanding: 0 → 1','fl-log')); }},
+{layer:'fd', title:'O_CREATE is set → call create()', stack:[...CR], code:'create', hl:['if((dp = nameiparent(path, name)) == 0)'],
+ explain:`<p>Bit <code>0x200</code> is set, so <code>sys_open</code> calls <code>create(path, T_FILE, 0, 0)</code>. The first thing create needs is the <b>parent directory</b>, because the new name goes there. <code>nameiparent</code> resolves everything except the last element and copies "foo.txt" into <code>name</code>.</p>`,
+ apply(){}},
+{layer:'path', title:'namex: absolute path → start at the root inode', stack:[...NM,'iget'], code:'namex', hl:["if(*path == '/')",'ip = iget(ROOTDEV, ROOTINO);'],
+ explain:`<p><code>nameiparent(path, name)</code> is <code>namex(path, 1, name)</code>. The path starts with <code>/</code>, so the walk begins at inode 1 (the root). A relative path would start at <code>idup(p-&gt;cwd)</code>.</p><p>The root is already in the inode table (it's the cwd), so <code>iget</code> only does <b>ref 1 → 2</b>. <b><code>iget</code> never reads the disk.</b></p>`,
+ apply(s,ev){ iget(s,1,'/'); s.locals.ip='inode #1 "/"'; ev.push(fl('[data-inum="1"]','iget(1): already in itable → ref 1 → 2')); }},
+{layer:'path', title:'skipelem → name = "a"; ilock(root)', stack:[...NM,'ilock'], code:'namex', hl:['skipelem(path, name)','ilock(ip);','ip->type != T_DIR'],
+ explain:`<p><code>skipelem</code> splits off the first path element: <code>name = "a"</code>, and the rest is <code>"foo.txt"</code>. <code>ilock(root)</code> takes the inode's <b>sleeplock</b>. ilock is where the inode gets loaded from disk if <code>valid == 0</code>. Root is already valid, so there's no I/O. namex checks that root is a <code>T_DIR</code>.</p>`,
+ apply(s,ev){ s.locals.name='"a"'; s.locals.path='"foo.txt"  (rest)'; I(s,1).locked=1; ev.push(fl('[data-inum="1"]','ilock(/): sleeplock taken; valid = 1 so no disk read')); }},
+{layer:'dir', title:'dirlookup(root, "a") → readi → bread(47)', stack:[...NM,'dirlookup','readi','bread'], code:'dirlookup', hl:['for(off = 0','readi(dp, 0','if(de.inum == 0)','namecmp(name, de.name)'],
+ explain:`<p>A <b>directory is a file</b> whose data is an array of 16-byte <code>struct dirent {ushort inum; char name[14];}</code> entries. dirlookup calls <code>readi</code> once per entry. <code>readi</code> → <code>bmap</code> maps the file offset to disk block <b>47</b>, and <code>bread(47)</code> is a cache <b>HIT</b>. Entries with <code>inum == 0</code> are empty. The entry for "a" has inode number <b>24</b>.</p>`,
+ apply(s,ev){ touch(s,47,ev); }},
+{layer:'inode', title:'iget(dev, 24): an in-memory slot for /a (no disk read)', stack:[...NM,'dirlookup','iget'], code:'iget', hl:['Recycle an inode entry','ip->ref = 1;','ip->valid = 0;'],
+ explain:`<p>Inode 24 isn't in <code>itable</code>, so iget takes a free slot and sets <code>ref = 1</code>, <code>valid = 0</code>. Its type, size and addrs are still unknown.</p><p>The split is deliberate. <code>iget</code> is cheap and only takes a spinlock. <code>ilock</code> does the slow disk read later, under a sleeplock.</p>`,
+ apply(s,ev){ iget(s,24,'/a'); ev.push(fl('[data-inum="24"]','iget(24): new itable slot, ref = 1, valid = 0')); }},
+{layer:'path', title:'iunlockput(root); ip = /a', stack:[...NM,'iunlockput'], code:'namex', hl:['ip = next;'],
+ explain:`<p>namex unlocks root and drops its reference (<b>2 → 1</b>) <i>before</i> moving on. xv6 never holds two directory locks at once during a walk. If one thread locked parent→child while another locked child→parent (looking up <code>".."</code>), they could deadlock. The iget <i>reference</i> is enough to keep /a from being freed while it's unlocked.</p>`,
+ apply(s,ev){ const r=I(s,1); r.locked=0; r.ref--; s.locals.ip='inode #24 "/a"'; ev.push(fl('[data-inum="1"]','iunlockput(/): unlock, ref 2 → 1')); }},
+{layer:'inode', title:'name = "foo.txt": ilock(/a) → MISS on inode block 34', stack:[...NM,'ilock','bread'], code:'ilock', hl:['if(ip->valid == 0){','bp = bread(ip->dev, IBLOCK(ip->inum, sb));','ip->type = dip->type;','ip->valid = 1;'],
+ explain:`<p>/a has <code>valid == 0</code>, so ilock reads its block: <code>IBLOCK(24) = 24/16 + 33 = <b>34</b></code>. That's a <b>cache MISS</b>, so <code>virtio_disk_rw</code> reads block 34 from disk. The 64-byte dinode (slot 24 % 16 = 8) is copied into memory: <b>T_DIR, size 64, addrs[0] = 60</b>.</p>`,
+ apply(s,ev){ s.locals.name='"foo.txt"'; s.locals.path='""  (end)'; ilock(s,I(s,24),ev); }},
+{layer:'path', title:'Last element + nameiparent → stop one level early', stack:[...NM], code:'namex', hl:["if(nameiparent && *path == '\\0'){",'Stop one level early','iunlock(ip);'],
+ explain:`<p>"foo.txt" is the last element and <code>nameiparent == 1</code>, so namex unlocks /a, keeps the reference, and returns it. If any part of the path were missing or not a directory, it would return 0 and <code>open</code> would return −1.</p>`,
+ apply(s){ I(s,24).locked=0; s.locals={path:'"/a/foo.txt"',omode:'0x202',dp:'inode #24 "/a"',name:'"foo.txt"'}; }},
+{layer:'dir', title:'create: ilock(dp), dirlookup(/a, "foo.txt") → MISS on block 60', stack:[...CR,'dirlookup','readi','bread'], code:'create', hl:['ilock(dp);','if((ip = dirlookup(dp, name, 0)) != 0){'],
+ explain:`<p>/a's data block <b>60</b> isn't cached, so it's a <b>MISS</b>. The entries are <code>. (24)</code>, <code>.. (1)</code>, <code>x.txt (30)</code>, and an <b>empty slot</b> at offset 48. "foo.txt" isn't there, so dirlookup returns 0.</p><p>If it <i>did</i> exist as a regular file, create would just lock and return it, and its contents would be <b>kept</b>. Only O_TRUNC empties a file.</p>`,
+ apply(s,ev){ I(s,24).locked=1; touch(s,60,ev); s.locals.ip='0  (not found)'; }},
+{layer:'inode', title:'ialloc: scan inode block 33 (inums 1–15): all used', stack:[...CR,'ialloc','bread'], code:'ialloc', hl:['for(inum = 1; inum < sb.ninodes; inum++){','bp = bread(dev, IBLOCK(inum, sb));','if(dip->type == 0){'],
+ explain:`<p><code>ialloc</code> looks for a <b>free on-disk inode</b> (<code>type == 0</code>), scanning inum 1, 2, 3, … Inodes 1–15 live in block 33: a cache HIT, all used. (The loop calls bread and brelse once per inum, but repeat reads of the same block are hits, so they're shown once.)</p>`,
+ apply(s,ev){ touch(s,33,ev); s.locals.inum='1…15 (block 33)'; }},
+{layer:'inode', title:'ialloc: block 34 (inums 16–31): all used', stack:[...CR,'ialloc','bread'], code:'ialloc', hl:['bp = bread(dev, IBLOCK(inum, sb));','brelse(bp);'],
+ explain:`<p>Another HIT, and all of these inodes are used too. This linear scan costs O(ninodes). ext4 keeps an <b>inode bitmap</b> to find a free inode quickly; xv6 keeps the code simple instead.</p>`,
+ apply(s,ev){ touch(s,34,ev); s.locals.inum='16…31 (block 34)'; }},
+{layer:'inode', title:'ialloc: block 35 MISS → inode 32 is free → claim it', stack:[...CR,'ialloc','bread'], code:'ialloc', hl:['if(dip->type == 0){','memset(dip, 0, sizeof(*dip));','dip->type = type;'],
+ explain:`<p>Block 35 is a <b>MISS</b> and gets read from disk. Inode 32 has <code>type == 0</code>, so it's free. ialloc sets <code>dip-&gt;type = T_FILE</code> <b>inside the cached buffer</b>, which claims it.</p><p>The buffer is now <b>dirty</b>: the disk still says the inode is free. Writing it out is the log's job, not ialloc's.</p>`,
+ apply(s,ev){ const x=bread(s,35,ev); x.c.di[32]={type:'T_FILE',nlink:0,size:0,addrs:[]}; s.locals.inum='32 ← free!'; }},
+{layer:'log', title:'log_write(35): record it in the log header + bpin; brelse', stack:[...CR,'ialloc','log_write'], code:'log_write', hl:['if (log.lh.block[i] == b->blockno)','log.lh.block[i] = b->blockno;','bpin(b);','log.lh.n++;'],
+ explain:`<p><code>log_write</code> appends block 35 to the <b>in-memory</b> header (<b>n = 1</b>) and calls <code>bpin</code> (refcnt++). The cache now holds the <b>only copy</b> of this change, so the buffer must not be evicted before commit.</p><p>After <code>brelse</code>, refcnt is 1, not 0, so the buffer stays in place.</p>`,
+ apply(s,ev){ const x=s.cache.find(c=>c.b===35); logWrite(s,x,ev); brelse(s,x); }},
+{layer:'inode', title:'ialloc returns iget(dev, 32)', stack:[...CR,'ialloc','iget'], code:'ialloc', hl:['return iget(dev, inum);'],
+ explain:`<p>The new inode gets an in-memory slot: <code>ref 1, valid 0</code>.</p>`,
+ apply(s,ev){ iget(s,32,'foo.txt'); s.locals.ip='inode #32 (new)'; ev.push(fl('[data-inum="32"]','iget(32): new slot, ref = 1, valid = 0')); }},
+{layer:'inode', title:'ilock(new inode) → bread(35) HIT (pinned buffer)', stack:[...CR,'ilock','bread'], code:'ilock', hl:['if(ip->valid == 0){','bp = bread(ip->dev, IBLOCK(ip->inum, sb));','ip->valid = 1;'],
+ explain:`<p>ilock reads the <i>cached, modified</i> copy of block 35, not the stale one on disk. That only works because the buffer cache keeps <b>exactly one copy per block</b>.</p>`,
+ apply(s,ev){ ilock(s,I(s,32),ev); }},
+{layer:'inode', title:'nlink = 1; iupdate(ip) → log_write(35) is ABSORBED', stack:[...CR,'iupdate','log_write'], code:'iupdate', hl:['bp = bread(ip->dev, IBLOCK(ip->inum, sb));','dip->nlink = ip->nlink;','log_write(bp);'],
+ explain:`<p><code>iupdate</code> copies the in-memory inode back into its dinode in buffer 35 and calls <code>log_write(35)</code> again. Block 35 is already in the header, so this is <b>absorption</b>: n stays 1. Any number of changes to one block costs one log slot.</p><p><b>Order matters:</b> the inode is initialized <i>before</i> any directory entry points to it.</p>`,
+ apply(s,ev){ const ip=I(s,32); ip.nlink=1; iupdate(s,ip,ev); }},
+{layer:'dir', title:'dirlink: name not present → empty dirent at off 48', stack:[...CR,'dirlink','readi','bread'], code:'dirlink', hl:['Check that name is not present.','Look for an empty dirent.','if(de.inum == 0)'],
+ explain:`<p>dirlink checks the name again with dirlookup (bread(60) HIT), then scans for an entry with <code>inum == 0</code> and finds offset <b>48</b>. If no slot were free, it would <b>append</b> at <code>dp-&gt;size</code> and the directory would grow.</p>`,
+ apply(s,ev){ touch(s,60,ev); s.locals.off='48'; }},
+{layer:'dir', title:'writei(/a, {32, "foo.txt"}, off 48) → log_write(60)', stack:[...CR,'dirlink','writei','log_write'], code:'writei', hl:['uint addr = bmap(ip, off/BSIZE);','bp = bread(ip->dev, addr);','either_copyin(bp->data','log_write(bp);'],
+ explain:`<p><code>bmap(/a, 0)</code> returns addrs[0] = 60. The block already exists, so there's no balloc. <code>bread(60)</code> is a HIT. writei copies the 16-byte entry into the buffer and calls <code>log_write(60)</code>, which makes <b>n = 2</b> and pins the buffer.</p>`,
+ apply(s,ev){ const x=bread(s,60,ev); x.c.ents[3]=['foo.txt',32]; logWrite(s,x,ev); brelse(s,x); }},
+{layer:'inode', title:'writei ends with iupdate(/a) → log_write(34)', stack:[...CR,'dirlink','writei','iupdate'], code:'writei', hl:['if(off > ip->size)','iupdate(ip);'],
+ explain:`<p>writei <b>always</b> calls iupdate at the end, because bmap might have added a block to <code>addrs[]</code>. That logs block <b>34</b> (n = 3). The transaction now covers blocks <b>35, 60, 34</b>.</p>`,
+ apply(s,ev){ iupdate(s,I(s,24),ev); }},
+{layer:'inode', title:'iunlockput(dp); return ip (still locked)', stack:[...CR,'iunlockput'], code:'create', hl:['done with parent','return ip;'],
+ explain:`<p>/a is unlocked and its ref drops to <b>0</b>. The slot keeps its contents but is now free for reuse. create returns the new inode #32, <b>still locked</b>.</p>`,
+ apply(s,ev){ const a=I(s,24); a.locked=0; a.ref--; s.locals={path:'"/a/foo.txt"',omode:'0x202',ip:'inode #32 (locked)'}; ev.push(fl('[data-inum="24"]','iunlockput(/a): ref 1 → 0')); }},
+{layer:'fd', title:'filealloc(): a struct file from the global ftable', stack:[...K,'filealloc'], code:'filealloc', hl:['if(f->ref == 0){','f->ref = 1;'],
+ explain:`<p><code>ftable</code> (NFILE = 100) is shared by <b>all</b> processes. Every <code>open()</code> gets a <b>new</b> <code>struct file</code>, so two opens of the same file have independent offsets. <code>dup</code> and <code>fork</code> share one struct file instead.</p><p>(First, sys_open checked that the inode isn't a device with a bad major number. It's a T_FILE, so that check doesn't apply.)</p>`,
+ apply(s,ev){ s.ftable[1]={ref:1,type:'FD_NONE',ip:null,off:'—',r:0,w:0}; s.locals.f='&ftable[1]'; ev.push(fl('[data-ft="1"]','filealloc → ftable[1], ref = 1')); }},
+{layer:'fd', title:'fdalloc(f): lowest free slot in p->ofile[] → 3', stack:[...K,'fdalloc'], code:'fdalloc', hl:['if(p->ofile[fd] == 0){','p->ofile[fd] = f;'],
+ explain:`<p>Each process has its own <code>ofile[16]</code>. fds 0, 1 and 2 are the console, so the new fd is <b>3</b>. An fd is <i>only an index</i> into this array. The real state lives in the struct file.</p>`,
+ apply(s,ev){ s.ofile[3]=1; s.locals.fd='3'; ev.push(fl('[data-fd="3"]','p->ofile[3] = &ftable[1]')); }},
+{layer:'fd', title:'Fill in the struct file: FD_INODE, off 0, R+W', stack:[...K], code:'sys_open', hl:['f->type = FD_INODE;','f->off = 0;','f->ip = ip;','f->readable = !(omode & O_WRONLY);','f->writable = (omode & O_WRONLY)'],
+ explain:`<p><code>readable = !(0x202 &amp; O_WRONLY) = 1</code> and <code>writable = 1</code>. These are checked later by fileread and filewrite. <code>f-&gt;ip</code> now <b>owns</b> the inode reference that create returned.</p>`,
+ apply(s,ev){ s.ftable[1]={ref:1,type:'FD_INODE',ip:32,off:0,r:1,w:1}; ev.push(fl('[data-ft="1"]','ftable[1] = {FD_INODE, ip #32, off 0, RW}')); }},
+{layer:'inode', title:'iunlock(ip): unlocked but still referenced', stack:[...K,'iunlock'], code:'sys_open', hl:['iunlock(ip);'],
+ explain:`<p>ref stays 1 because <code>f-&gt;ip</code> holds it. It drops only when the last fd that uses this struct file is closed (walkthrough ④).</p>`,
+ apply(s){ I(s,32).locked=0; }},
+{layer:'log', title:'end_op(): last outstanding operation → commit()', stack:[...K,'end_op'], code:'end_op', hl:['log.outstanding -= 1;','if(log.outstanding == 0){','commit();'],
+ explain:`<p>outstanding goes 1 → 0, so this operation commits. This is <b>group commit</b>: if other system calls were mid-transaction, the last one to finish would commit for all of them. <code>commit()</code> runs without holding <code>log.lock</code> because it sleeps on disk I/O.</p>`,
+ apply(s,ev){ s.log.outstanding=0; s.log.committing=1; ev.push(fl('#logPanel','outstanding 1 → 0, committing = 1','fl-log')); }},
+{layer:'disk', title:'commit ① write_log(): cache → log area on disk', stack:[...K,'end_op','commit','write_log'], code:'write_log', hl:['struct buf *to = bread(log.dev, log.start+tail+1);','memmove(to->data, from->data, BSIZE);','bwrite(to);'],
+ explain:`<p>For each logged block, commit reads the log slot (3, 4, 5) and the home block (a HIT, since it's pinned), copies 1024 bytes, and calls <b><code>bwrite</code> on the slot</b>. The disk log now holds copies of 35, 60 and 34, but the <b>on-disk header still says n = 0</b>, so recovery would ignore them.</p>`,
+ apply(s,ev){ writeLog(s,ev); }},
+{layer:'disk', title:'commit ② write_head(): header n = 3, THE COMMIT POINT', stack:[...K,'end_op','commit','write_head'], code:'write_head', hl:['hb->n = log.lh.n;','bwrite(buf);'],
+ explain:`<p>One write of block <b>2</b> with <code>n = 3, [35, 60, 34]</code>. A crash <b>before</b> this write means open() never happened. A crash <b>after</b> it gets repaired at boot by replaying the log. Try <b>⚡ Crash here</b>.</p>`,
+ apply(s,ev){ writeHead(s,ev); }},
+{layer:'disk', title:'commit ③ install_trans(): log → home blocks, bunpin', stack:[...K,'end_op','commit','install_trans'], code:'install_trans', hl:['memmove(dbuf->data, lbuf->data, BSIZE);','bwrite(dbuf);','bunpin(dbuf);'],
+ explain:`<p>Blocks 35, 60 and 34 are written to their real locations, then unpinned. The <b>on-disk</b> file system now contains inode 32 and the entry <code>foo.txt</code>.</p>`,
+ apply(s,ev){ installTrans(s,ev,false); }},
+{layer:'disk', title:'commit ④ n = 0; write_head() erases the log', stack:[...K,'end_op','commit','write_head'], code:'commit', hl:['log.lh.n = 0;','Erase the transaction from the log'],
+ explain:`<p>The header must be reset <b>before</b> the next transaction writes into the slots. Otherwise a crash could pair this header with the next transaction's blocks.</p>`,
+ apply(s,ev){ eraseLog(s,ev); s.log.committing=0; }},
+{layer:'trap', title:'Return 3 → trapframe->a0 → usertrapret → sret', stack:['usertrap','usertrapret','userret  [trampoline]'], code:'usertrapret', hl:['w_stvec(trampoline_uservec);','w_sepc(p->trapframe->epc);','MAKE_SATP(p->pagetable)'],
+ explain:`<p><code>syscall()</code> stores 3 in the saved a0. <code>usertrapret</code> points stvec back at uservec and sets sepc to the instruction after ecall. <code>userret</code> switches to the user page table, restores the registers, and executes <code>sret</code>.</p>`,
+ apply(s){ s.regs.a0='3'; s.mode='user'; s.locals={}; s.user.fd=3; }},
+{layer:'user', title:'open() returned 3', stack:['main()  [user]'], code:'story', hl:['int fd = open'],
+ explain:`<p>The chain is now <b>fd 3 → p-&gt;ofile[3] → ftable[1] → itable #32 → dinode #32</b> in block 35. The new file is empty: size 0, no data blocks. Walkthrough ② gives it some data.</p>`,
+ apply(){}},
+];
+
+/* ---------- ② write ---------- */
+const KW = ['usertrap','syscall','sys_write','filewrite'];
+const S_WRITE = [
+{layer:'user', title:'write(fd, "hello", 5) → ecall with a7 = 16', stack:['main()  [user]','write  [usys.S]'], code:'story', hl:['write(fd, "hello", 5);'],
+ explain:`<p>The trap path is the same as in ① steps 2–4. <b>a0</b> = 3 (fd), <b>a1</b> = user address of "hello", <b>a2</b> = 5, <b>a7</b> = SYS_write (16). Then usertrap → syscall → <code>sys_write</code>.</p>`,
+ apply(s){ s.regs={a0:'3',a1:'→ "hello" (user VA)',a2:'5',a7:'16 (SYS_write)'}; s.mode='kernel'; }},
+{layer:'fd', title:'sys_write → argfd(0): fd 3 → p->ofile[3] → &ftable[1]', stack:['usertrap','syscall','sys_write','argfd'], code:'sys_write', hl:['argaddr(1, &p);','if(argfd(0, 0, &f) < 0)','(f=myproc()->ofile[fd]) == 0'],
+ explain:`<p><code>argfd</code> checks that fd is between 0 and NOFILE−1 and that its slot isn't empty. Otherwise it returns −1 (EBADF in Linux). This is the <b>only</b> place the fd number is used. From here on the kernel works with the <code>struct file</code>.</p>`,
+ apply(s,ev){ s.locals={f:'&ftable[1]  (off 0, RW)', n:'5'}; ev.push(fl('[data-fd="3"]','p->ofile[3] → ftable[1]')); ev.push(fl('[data-ft="1"]','struct file found')); }},
+{layer:'fd', title:'filewrite: writable? split into log-sized chunks; begin_op', stack:[...KW,'begin_op'], code:'filewrite', hl:['if(f->writable == 0)','int max = ((MAXOPBLOCKS-1-1-2) / 2) * BSIZE;','begin_op();'],
+ explain:`<p><code>writable = 1</code>, so the write is allowed. A file opened O_RDONLY would fail right here.</p><p>The log has only 30 slots, so one huge write can't be one transaction. filewrite writes at most <code>((10−1−1−2)/2)·1024 = <b>3072 bytes</b></code> per transaction. That leaves room for the inode block, an indirect block, bitmap blocks, and slop. Our 5 bytes fit in one. <b>A big write is therefore not atomic as a whole</b>: a crash can leave only a prefix written.</p>`,
+ apply(s,ev){ s.log.outstanding=1; ev.push(fl('#logPanel','begin_op: outstanding 0 → 1','fl-log')); }},
+{layer:'inode', title:'ilock(f->ip): inode 32 is already in memory', stack:[...KW,'ilock'], code:'filewrite', hl:['ilock(f->ip);','writei(f->ip, 1, addr + i, f->off, n1)'],
+ explain:`<p>Inode 32 has been referenced by ftable[1] since open (ref 1, valid 1), so ilock only takes the sleeplock and does no I/O. writei gets <code>user_src = 1</code> (the bytes come from <b>user</b> memory) and <code>off = f-&gt;off = 0</code>.</p>`,
+ apply(s,ev){ ilock(s,I(s,32),ev); ev.push(fl('[data-inum="32"]','ilock(#32): no I/O')); }},
+{layer:'inode', title:'writei → bmap(ip, 0): no data block yet', stack:[...KW,'writei','bmap'], code:'bmap', hl:['if(bn < NDIRECT){','if((addr = ip->addrs[bn]) == 0){','addr = balloc(ip->dev);','ip->addrs[bn] = addr;'],
+ explain:`<p>Logical block <code>bn = off / BSIZE = 0</code>. An inode has 12 <b>direct</b> pointers (addrs[0..11]) plus one <b>indirect</b> block that holds 256 more, so the largest file is 268 KB.</p><p>The file is empty (<code>addrs[0] == 0</code>), so bmap must allocate a block. <b>Files grow lazily</b>, one block at a time, as they are written.</p>`,
+ apply(){}},
+{layer:'inode', title:'balloc: scan the bitmap (block 46) → first free bit = 61', stack:[...KW,'writei','bmap','balloc'], code:'balloc', hl:['bp = bread(dev, BBLOCK(b, sb));','if((bp->data[bi/8] & m) == 0){','bp->data[bi/8] |= m;','log_write(bp);'],
+ explain:`<p>One bitmap block has 8192 bits (BPB), enough for the whole 2000-block disk. Blocks 0–60 are in use (metadata and existing files), so the first 0 bit is <b>61</b>. balloc sets the bit <i>in the cached buffer</i> and calls log_write(46). Nothing reaches the disk yet.</p>`,
+ apply(s,ev){ const b=balloc(s,ev); s.locals.addr=String(b); }},
+{layer:'inode', title:'bzero(61): zero the new block through the log', stack:[...KW,'writei','bmap','balloc','bzero'], code:'balloc', hl:['bzero(dev, b + bi);','memset(bp->data, 0, BSIZE);'],
+ explain:`<p>A freshly allocated block may still contain an <b>old file's bytes</b>. bzero clears it through the log, so neither a crash nor a short write can expose stale data in your new file. (xv6 even reads the block first, which is a wasted MISS that a real file system would skip.)</p><p>bmap sets <code>addrs[0] = 61</code> in the in-memory inode.</p>`,
+ apply(s,ev){ bzero(s,61,ev); I(s,32).addrs=[61]; }},
+{layer:'inode', title:'writei copies "hello" from user memory into buffer 61', stack:[...KW,'writei','either_copyin'], code:'writei', hl:['bp = bread(ip->dev, addr);','m = min(n - tot, BSIZE - off%BSIZE);','either_copyin(bp->data','log_write(bp);'],
+ explain:`<p><code>bread(61)</code> is a HIT. <code>either_copyin</code> → <code>copyin</code> walks the process page table and copies 5 bytes from the user's buffer into <code>bp-&gt;data[0..4]</code>. <code>log_write(61)</code> is <b>absorbed</b>, because bzero already logged block 61.</p>`,
+ apply(s,ev){ const x=bread(s,61,ev); x.c={k:'file',text:'hello'}; logWrite(s,x,ev); brelse(s,x); }},
+{layer:'inode', title:'size 0 → 5; iupdate(ip) → log_write(35)', stack:[...KW,'writei','iupdate'], code:'writei', hl:['if(off > ip->size)','ip->size = off;','iupdate(ip);'],
+ explain:`<p><code>size = 5</code>, and dinode #32 gets <code>size 5, addrs [61]</code>, which logs block 35 (n = 3). The transaction is now <b>{46 bitmap, 61 data, 35 inode}</b>. All three must land together. Otherwise a crash could leave a block marked used that no inode points to (a leak), or an inode pointing at a block marked free (corruption).</p>`,
+ apply(s,ev){ const ip=I(s,32); ip.size=5; iupdate(s,ip,ev); }},
+{layer:'fd', title:'f->off 0 → 5; iunlock; end_op', stack:[...KW,'end_op'], code:'filewrite', hl:['f->off += r;','iunlock(f->ip);','end_op();'],
+ explain:`<p>The <b>offset lives in the struct file</b>, not in the inode. ftable[1].off becomes 5, so the next write on fd 3 appends. The inode is unlocked and end_op commits.</p>`,
+ apply(s,ev){ s.ftable[1].off=5; I(s,32).locked=0; ev.push(fl('[data-ft="1"]','ftable[1].off: 0 → 5')); }},
+...commitSteps(KW,'46, 61, 35','the write'),
+{layer:'user', title:'write() returns 5', stack:['main()  [user]'], code:'story', hl:['write(fd, "hello", 5);'],
+ explain:`<p><code>ret = (i == n ? n : -1) = 5</code>. "hello" is now <b>durable</b>: inode 32 has size 5 and points to block 61.</p>`,
+ apply(s){ s.regs.a0='5'; s.mode='user'; s.locals={}; }},
+];
+
+/* ---------- ③ open read-only + read ---------- */
+const S_READ = [
+{layer:'fd', title:'fd2 = open("/a/foo.txt", O_RDONLY): no O_CREATE → namei', stack:[...K,'begin_op'], code:'sys_open', hl:['} else {','if((ip = namei(path)) == 0){'],
+ explain:`<p>The entry path is the same as in ①. This time <code>omode = 0</code>, so sys_open takes the else branch: <code>namei(path)</code>, which is namex with nameiparent = 0, resolves the <b>whole</b> path including "foo.txt". If the file didn't exist, open would return −1 and create nothing.</p>`,
+ apply(s){ s.regs={a0:'→ "/a/foo.txt"',a1:'0x000 (O_RDONLY)',a2:'—',a7:'15 (SYS_open)'}; s.mode='kernel'; s.log.outstanding=1; s.locals={path:'"/a/foo.txt"',omode:'0x000'}; }},
+{layer:'path', title:'namex: / → "a" (iget 24 gets a new slot, ilock: block 34 HIT)', stack:[...K,'namei','namex'], code:'namex', hl:["if(*path == '/')",'ilock(ip);','if((next = dirlookup(ip, name, 0)) == 0){','ip = next;'],
+ explain:`<p>The walk is the same as ① steps 8–13. One detail: /a's itable slot had <b>ref 0</b>, and <code>iget</code> only matches entries with <code>ref &gt; 0</code>. So it treats that slot as free, and ilock re-loads dinode #24. That load is <code>bread(34)</code>, a <b>buffer-cache HIT</b>, so there's still no disk I/O.</p><p>The buffer cache does the real caching. The inode table mostly tracks references.</p>`,
+ apply(s,ev){ walkToA(s,ev); }},
+{layer:'dir', title:'dirlookup(/a, "foo.txt") → iget(32): the SAME inode, ref 1 → 2', stack:[...K,'namei','namex','dirlookup','iget'], code:'iget', hl:['if(ip->ref > 0 && ip->dev == dev && ip->inum == inum){','ip->ref++;'],
+ explain:`<p>Block 60 is a HIT, and "foo.txt" maps to 32. Inode 32 is still referenced by ftable[1] (fd 3), so iget finds it and does <b>ref++</b>. Both opens now share <b>one struct inode</b>, so a size change made through fd 3 is visible through fd 4 immediately. Then /a is unlocked and released.</p>`,
+ apply(s,ev){ touch(s,60,ev); iget(s,32,'foo.txt'); const a=I(s,24); a.locked=0; a.ref--; ev.push(fl('[data-inum="32"]','iget(32): found, ref 1 → 2')); }},
+{layer:'fd', title:'ilock; type check; filealloc → ftable[2]; fdalloc → 4', stack:[...K], code:'sys_open', hl:['ilock(ip);','if(ip->type == T_DIR && omode != O_RDONLY){','if((f = filealloc()) == 0 || (fd = fdalloc(f)) < 0){'],
+ explain:`<p>A directory may be opened <b>only read-only</b> (that's how <code>ls</code> reads directory entries). foo.txt is a file, so the check passes. It gets a new struct file, <b>ftable[2]</b>, and the lowest free fd, which is <b>4</b>.</p>`,
+ apply(s,ev){ I(s,32).locked=1; s.ftable[2]={ref:1,type:'FD_INODE',ip:32,off:0,r:1,w:0}; s.ofile[4]=2; ev.push(fl('[data-ft="2"]','ftable[2] = {FD_INODE, #32, off 0, R-}')); ev.push(fl('[data-fd="4"]','p->ofile[4] = &ftable[2]')); }},
+{layer:'log', title:'readable 1, writable 0; end_op: an empty transaction', stack:[...K,'end_op','commit'], code:'commit', hl:['if (log.lh.n > 0) {'],
+ explain:`<p>Because <code>writable = 0</code>, a <code>write(fd2, …)</code> would fail. Opening without O_CREATE changed nothing, so <code>log.lh.n == 0</code> and <code>commit()</code> does <b>nothing</b>: no disk writes.</p><p>sys_open still brackets itself with begin_op and end_op because <code>namei</code> calls <code>iput</code>, and iput <i>could</i> free an inode.</p>`,
+ apply(s){ I(s,32).locked=0; s.log.outstanding=0; s.regs.a0='4'; s.user.fd2=4; s.locals={fd:'4'}; }},
+{layer:'fd', title:'read(fd2, buf, 3) → sys_read → argfd → ftable[2]', stack:['usertrap','syscall','sys_read'], code:'sys_read', hl:['argaddr(1, &p);','argint(2, &n);','if(argfd(0, 0, &f) < 0)','return fileread(f, p, n);'],
+ explain:`<p>a0 = 4, a1 = the user address of <code>buf</code>, a2 = 3, a7 = SYS_read (5). It has the same shape as sys_write.</p>`,
+ apply(s,ev){ s.regs={a0:'4',a1:'→ buf (user VA)',a2:'3',a7:'5 (SYS_read)'}; s.locals={f:'&ftable[2]  (off 0, R)'}; ev.push(fl('[data-fd="4"]','p->ofile[4] → ftable[2]')); }},
+{layer:'fd', title:'fileread: readable ✓, ilock, and NO begin_op', stack:['usertrap','syscall','sys_read','fileread'], code:'fileread', hl:['if(f->readable == 0)','ilock(f->ip);','if((r = readi(f->ip, 1, addr, f->off, n)) > 0)'],
+ explain:`<p>Reads never modify the disk in xv6 (there are no access-time updates), so fileread <b>doesn't start a transaction</b>. Compare it with filewrite. ilock(32) needs no I/O. readi gets <code>user_dst = 1</code> and <code>off = ftable[2].off = 0</code>.</p>`,
+ apply(s){ I(s,32).locked=1; }},
+{layer:'inode', title:'readi: bmap → 61; bread(61) HIT; copyout 3 bytes', stack:['usertrap','syscall','sys_read','fileread','readi'], code:'readi', hl:['if(off + n > ip->size)','uint addr = bmap(ip, off/BSIZE);','bp = bread(ip->dev, addr);','either_copyout(user_dst, dst, bp->data + (off % BSIZE), m)'],
+ explain:`<p>readi first <b>clamps n to the file size</b>. Asking for 100 bytes would return 5. bmap finds <code>addrs[0] = 61</code>; reads never allocate. <code>bread(61)</code> is a cache <b>HIT</b> because the data written in ② is still cached. <code>copyout</code> copies "hel" into the user's buf.</p>`,
+ apply(s,ev){ touch(s,61,ev); }},
+{layer:'fd', title:'ftable[2].off 0 → 3; iunlock; return 3', stack:['main()  [user]'], code:'fileread', hl:['f->off += r;','iunlock(f->ip);'],
+ explain:`<p>Now <b>fd 3 has off 5</b> and <b>fd 4 has off 3</b>: two opens, two offsets, one inode. If fd 4 had come from <code>dup(3)</code>, both fds would share one struct file and one offset.</p>`,
+ apply(s,ev){ s.ftable[2].off=3; I(s,32).locked=0; s.regs.a0='3'; s.mode='user'; s.user.n=3; s.user.buf='"hel"'; s.locals={}; ev.push(fl('[data-ft="2"]','ftable[2].off: 0 → 3')); }},
+];
+
+/* ---------- ④ close ---------- */
+const S_CLOSE = [
+{layer:'fd', title:'close(fd2) → sys_close: ofile[4] = 0', stack:['usertrap','syscall','sys_close'], code:'sys_close', hl:['if(argfd(0, &fd, &f) < 0)','myproc()->ofile[fd] = 0;','fileclose(f);'],
+ explain:`<p>a7 = SYS_close (21). The fd slot is cleared first, so fd 4 can be reused by the next open right away.</p>`,
+ apply(s,ev){ s.mode='kernel'; s.regs={a0:'4',a1:'—',a2:'—',a7:'21 (SYS_close)'}; s.ofile[4]=null; ev.push(fl('[data-fd="4"]','p->ofile[4] = 0')); }},
+{layer:'fd', title:'fileclose(ftable[2]): --ref → 0 → free the struct file', stack:['usertrap','syscall','sys_close','fileclose'], code:'fileclose', hl:['if(--f->ref > 0){','ff = *f;','f->ref = 0;','f->type = FD_NONE;'],
+ explain:`<p>If ref were still above 0 (shared through dup or fork), fileclose would stop here. It's 0, so the entry is freed. It is copied to <code>ff</code> first, because the inode has to be released <i>outside</i> ftable.lock.</p>`,
+ apply(s,ev){ s.ftable[2]={ref:0}; ev.push(fl('[data-ft="2"]','ftable[2] freed')); }},
+{layer:'inode', title:'begin_op; iput(ip): ref 2 → 1 (fd 3 still uses it); end_op', stack:['usertrap','syscall','sys_close','fileclose','iput'], code:'iput', hl:['if(ip->ref == 1 && ip->valid && ip->nlink == 0){','ip->ref--;'],
+ explain:`<p>iput <i>might</i> free an inode (the last reference to an unlinked file), and freeing writes the disk. So even close runs inside a transaction. Here ref is 2, so iput just decrements it. Nothing was logged, so the commit is empty.</p>`,
+ apply(s,ev){ I(s,32).ref=1; ev.push(fl('[data-inum="32"]','iput: ref 2 → 1')); }},
+{layer:'fd', title:'close(fd): ofile[3] = 0; fileclose(ftable[1]) → ref 0', stack:['usertrap','syscall','sys_close','fileclose'], code:'fileclose', hl:['if(--f->ref > 0){','f->ref = 0;'],
+ explain:`<p>The same steps happen for fd 3. Note that <b>close doesn't flush any data</b> in xv6: every write was already committed by its own end_op. Linux is different. Data can sit dirty in the page cache for about 30 s, which is why <code>fsync()</code> exists.</p>`,
+ apply(s,ev){ s.regs.a0='3'; s.ofile[3]=null; s.ftable[1]={ref:0}; ev.push(fl('[data-fd="3"]','p->ofile[3] = 0')); ev.push(fl('[data-ft="1"]','ftable[1] freed')); }},
+{layer:'inode', title:'iput: ref 1 → 0, but nlink = 1 → the inode stays', stack:['usertrap','syscall','sys_close','fileclose','iput'], code:'iput', hl:['if(ip->ref == 1 && ip->valid && ip->nlink == 0){','ip->ref--;'],
+ explain:`<p><code>ref == 1</code> and valid, but <code>nlink == 1</code>: the name /a/foo.txt still points at the inode, so it must survive. ref drops to 0 and the itable slot is free for reuse.</p><p>An inode is freed only when <b>nlink == 0</b> (no names left) <b>and</b> <b>ref == 0</b> (nobody has it open). Walkthrough ⑤ shows that case.</p>`,
+ apply(s,ev){ I(s,32).ref=0; s.mode='user'; s.regs.a0='0'; ev.push(fl('[data-inum="32"]','iput: ref 1 → 0 (kept: nlink 1)')); }},
+];
+
+/* ---------- ⑤ unlink ---------- */
+const KU = ['usertrap','syscall','sys_unlink'];
+const S_UNLINK = [
+{layer:'fd', title:'unlink("/a/foo.txt") → sys_unlink: begin_op, nameiparent', stack:[...KU,'nameiparent','namex'], code:'sys_unlink', hl:['begin_op();','if((dp = nameiparent(path, name)) == 0){','ilock(dp);'],
+ explain:`<p>a7 = SYS_unlink (18). <b>unlink removes a NAME</b>, and the file goes away only if that was its last name. nameiparent walks to /a just as in ① (all cache hits) and leaves <code>name = "foo.txt"</code>. Then <code>ilock(dp)</code>.</p>`,
+ apply(s,ev){ s.mode='kernel'; s.regs={a0:'→ "/a/foo.txt"',a1:'—',a2:'—',a7:'18 (SYS_unlink)'}; s.log.outstanding=1; walkToA(s,ev); s.locals={dp:'inode #24 "/a"',name:'"foo.txt"'}; }},
+{layer:'dir', title:'dirlookup(dp, "foo.txt", &off) → off 48; iget(32); ilock', stack:[...KU,'dirlookup'], code:'sys_unlink', hl:['if(namecmp(name, ".") == 0','if((ip = dirlookup(dp, name, &off)) == 0)','ilock(ip);'],
+ explain:`<p>You can't unlink <code>.</code> or <code>..</code>. dirlookup returns the inode <i>and</i> the entry's byte offset (<code>poff = 48</code>) so the entry can be erased. Inode 32's old slot has ref 0, so iget takes a free slot, and ilock reloads the dinode from <code>bread(35)</code>, a HIT: T_FILE, nlink 1, size 5, addrs [61].</p>`,
+ apply(s,ev){ touch(s,60,ev); const ip=iget(s,32,'foo.txt'); ilock(s,ip,ev); s.locals.ip='inode #32'; s.locals.off='48'; }},
+{layer:'dir', title:'memset(&de, 0) + writei(dp, &de, 48): erase the entry', stack:[...KU,'writei','log_write'], code:'sys_unlink', hl:['memset(&de, 0, sizeof(de));','if(writei(dp, 0, (uint64)&de, off, sizeof(de)) != sizeof(de))'],
+ explain:`<p>An entry with inum 0 counts as empty, so <b>deleting a name means writing 16 zero bytes over it</b>: bread(60), then log_write(60). writei ends with iupdate(dp), which logs block 34. The slot at offset 48 can now be reused.</p>`,
+ apply(s,ev){ const x=bread(s,60,ev); x.c.ents[3]=['',0]; logWrite(s,x,ev); brelse(s,x); iupdate(s,I(s,24),ev); }},
+{layer:'inode', title:'iunlockput(dp); ip->nlink 1 → 0; iupdate(ip)', stack:[...KU,'iupdate'], code:'sys_unlink', hl:['iunlockput(dp);','ip->nlink--;','iupdate(ip);'],
+ explain:`<p>foo.txt isn't a directory, so the parent's nlink doesn't change. The file's link count drops to <b>0</b> and dinode #32 is updated in buffer 35 (n = 3).</p><p>If the file were still open somewhere (ref &gt; 1), it would now be a <b>nameless file that still works</b>. That's how a program can keep using a file someone else deleted.</p>`,
+ apply(s,ev){ const a=I(s,24); a.locked=0; a.ref--; const ip=I(s,32); ip.nlink=0; iupdate(s,ip,ev); }},
+{layer:'inode', title:'iunlockput(ip) → iput: ref == 1 && nlink == 0 → free it', stack:[...KU,'iunlockput','iput'], code:'iput', hl:['if(ip->ref == 1 && ip->valid && ip->nlink == 0){','acquiresleep(&ip->lock);','itrunc(ip);'],
+ explain:`<p>This is the last reference <b>and</b> no names are left, so iput truncates and frees the inode. Because <code>ref == 1</code>, no other thread can hold its lock, and <code>acquiresleep</code> can't block.</p>`,
+ apply(s,ev){ ev.push(fl('[data-inum="32"]','iput: last ref + nlink 0 → free')); }},
+{layer:'inode', title:'itrunc: bfree(61) clears the bitmap bit; size = 0', stack:[...KU,'iput','itrunc','bfree'], code:'itrunc', hl:['bfree(ip->dev, ip->addrs[i]);','ip->addrs[i] = 0;','ip->size = 0;','bp->data[bi/8] &= ~m;'],
+ explain:`<p>Every data block is returned to the bitmap: <code>bfree(61)</code> → bread(46), clear bit 61, log_write(46). Block 61's bytes are <b>not erased</b>. "hello" stays physically on disk until the block is reused, which is why forensic tools can sometimes undelete files. iupdate is absorbed into block 35.</p>`,
+ apply(s,ev){ bfree(s,61,ev); const ip=I(s,32); ip.addrs=[]; ip.size=0; iupdate(s,ip,ev); }},
+{layer:'inode', title:'ip->type = 0; iupdate → dinode #32 is free on disk', stack:[...KU,'iput','iupdate'], code:'iput', hl:['ip->type = 0;','iupdate(ip);','ip->valid = 0;'],
+ explain:`<p><code>type 0</code> means free, so ialloc can hand out inode 32 again (it will in ⑥). <code>valid = 0</code> and ref goes to 0. The transaction covers <b>{60, 34, 35, 46}</b>, n = 4.</p>`,
+ apply(s,ev){ const ip=I(s,32); ip.type=0; iupdate(s,ip,ev); ip.valid=0; ip.ref=0; ip.locked=0; }},
+...commitSteps(KU,'60, 34, 35, 46','the unlink'),
+{layer:'user', title:'unlink() returns 0', stack:['main()  [user]'], code:'story', hl:['unlink("/a/foo.txt");'],
+ explain:`<p>/a no longer lists foo.txt, inode 32 is free, and bit 61 is clear. The old "hello" bytes are still sitting in block 61.</p>`,
+ apply(s){ s.mode='user'; s.regs.a0='0'; s.locals={}; }},
+];
+
+/* ---------- ⑥ mkdir ---------- */
+const KM = ['usertrap','syscall','sys_mkdir'];
+const S_MKDIR = [
+{layer:'fd', title:'mkdir("/a/b") → sys_mkdir → begin_op → create(T_DIR)', stack:[...KM,'create'], code:'sys_mkdir', hl:['begin_op();','(ip = create(path, T_DIR, 0, 0)) == 0'],
+ explain:`<p>a7 = SYS_mkdir (20). mkdir reuses <code>create()</code> from ①. The only difference is <code>type = T_DIR</code>, which turns on the code that makes <code>.</code> and <code>..</code>.</p>`,
+ apply(s){ s.mode='kernel'; s.regs={a0:'→ "/a/b"',a1:'—',a2:'—',a7:'20 (SYS_mkdir)'}; s.log.outstanding=1; }},
+{layer:'path', title:'create: nameiparent → /a; ilock(dp); dirlookup("b") → not found', stack:[...KM,'create','dirlookup'], code:'create', hl:['if((dp = nameiparent(path, name)) == 0)','ilock(dp);','if((ip = dirlookup(dp, name, 0)) != 0){'],
+ explain:`<p>This is the same walk as ① (all cache hits now). /a contains ". .. x.txt ∅", and the slot at offset 48 has been empty since ⑤.</p>`,
+ apply(s,ev){ walkToA(s,ev); touch(s,60,ev); s.locals={dp:'inode #24 "/a"',name:'"b"'}; }},
+{layer:'inode', title:'ialloc: inode 32 is free again → reused for "b"', stack:[...KM,'create','ialloc'], code:'ialloc', hl:['if(dip->type == 0){','dip->type = type;','log_write(bp);','return iget(dev, inum);'],
+ explain:`<p>The scan reaches block 35 and finds #32 with type 0, freed by unlink. <b>Inode numbers are recycled</b>, so an inode number alone doesn't identify a file forever. (NFS adds a "generation number" for this reason.) The type becomes T_DIR and block 35 is logged.</p>`,
+ apply(s,ev){ touch(s,33,ev); touch(s,34,ev); const x=bread(s,35,ev); x.c.di[32]={type:'T_DIR',nlink:0,size:0,addrs:[]}; logWrite(s,x,ev); brelse(s,x); iget(s,32,'b'); s.locals.ip='inode #32 (new dir)'; }},
+{layer:'inode', title:'ilock(ip); nlink = 1; iupdate (absorbed)', stack:[...KM,'create','iupdate'], code:'create', hl:['ilock(ip);','ip->nlink = 1;','iupdate(ip);','No ip->nlink++ for'],
+ explain:`<p>This works as in ①. The <code>.</code> entry does <b>not</b> increment nlink ("avoid cyclic ref count"). A directory's nlink counts its name in the parent plus one for each subdirectory's <code>..</code>.</p>`,
+ apply(s,ev){ const ip=I(s,32); ilock(s,ip,ev); ip.nlink=1; iupdate(s,ip,ev); }},
+{layer:'dir', title:'dirlink(ip, ".", 32) → writei(off 0) → bmap → balloc', stack:[...KM,'create','dirlink','writei','bmap'], code:'bmap', hl:['if((addr = ip->addrs[bn]) == 0){','addr = balloc(ip->dev);'],
+ explain:`<p>The new directory has size 0, so dirlookup reads nothing and the free-slot search ends at off 0. <code>writei</code> → <code>bmap(ip, 0)</code> finds no block yet, so it calls <b>balloc</b>.</p>`,
+ apply(){}},
+{layer:'inode', title:'balloc → block 61 (freed by unlink); log_write(46)', stack:[...KM,'create','dirlink','writei','bmap','balloc'], code:'balloc', hl:['if((bp->data[bi/8] & m) == 0){','bp->data[bi/8] |= m;','log_write(bp);'],
+ explain:`<p>The first 0 bit is <b>61</b> again, the block that held "hello". Blocks get recycled just like inodes.</p>`,
+ apply(s,ev){ balloc(s,ev); }},
+{layer:'inode', title:'bzero(61): the old "hello" is wiped', stack:[...KM,'create','dirlink','writei','bmap','balloc','bzero'], code:'balloc', hl:['bzero(dev, b + bi);','memset(bp->data, 0, BSIZE);'],
+ explain:`<p>This is why bzero exists. Block 61 still contains the deleted file's bytes. Without zeroing, the new directory would start with garbage entries, or <b>leak another user's data</b>. bread(61) may be a HIT if the block is still cached.</p>`,
+ apply(s,ev){ bzero(s,61,ev); I(s,32).addrs=[61]; }},
+{layer:'dir', title:'write "." → 32 at off 0 and ".." → 24 at off 16; size 32', stack:[...KM,'create','dirlink','writei'], code:'dirlink', hl:['strncpy(de.name, name, DIRSIZ);','de.inum = inum;','if(writei(dp, 0, (uint64)&de, off, sizeof(de)) != sizeof(de))'],
+ explain:`<p>create makes two dirlinks on the new directory: <code>.</code> → 32 (itself) and <code>..</code> → 24 (its parent). Both writei calls touch block 61, so their log_writes are absorbed. Each ends with iupdate(ip), absorbed into block 35.</p>`,
+ apply(s,ev){ const ip=I(s,32);
+   let x=bread(s,61,ev); x.c={k:'dir',ents:[['.',32]]}; logWrite(s,x,ev); brelse(s,x); ip.size=16; iupdate(s,ip,ev);
+   x=bread(s,61,ev); x.c.ents.push(['..',24]); logWrite(s,x,ev); brelse(s,x); ip.size=32; iupdate(s,ip,ev); }},
+{layer:'dir', title:'dirlink(dp, "b", 32): reuse the empty slot at off 48', stack:[...KM,'create','dirlink','writei'], code:'dirlink', hl:['Look for an empty dirent.','if(de.inum == 0)','de.inum = inum;'],
+ explain:`<p>In the parent /a, dirlookup confirms "b" is absent and the scan finds inum 0 at offset 48, left there by unlink. Then writei → log_write(60) and iupdate(/a) → log_write(34).</p>`,
+ apply(s,ev){ touch(s,60,ev); const x=bread(s,60,ev); x.c.ents[3]=['b',32]; logWrite(s,x,ev); brelse(s,x); iupdate(s,I(s,24),ev); }},
+{layer:'inode', title:'dp->nlink++ (for "..") → 2; iupdate(dp) absorbed', stack:[...KM,'create','iupdate'], code:'create', hl:['dp->nlink++;','iupdate(dp);'],
+ explain:`<p>The child's <code>..</code> is a link to /a, so /a's nlink goes from 1 to 2. This happens only after dirlink succeeds ("now that success is guaranteed"), so the failure path never has to undo it.</p>`,
+ apply(s,ev){ const a=I(s,24); a.nlink=2; iupdate(s,a,ev); }},
+{layer:'inode', title:'iunlockput(dp); sys_mkdir: iunlockput(ip)', stack:[...KM], code:'sys_mkdir', hl:['iunlockput(ip);'],
+ explain:`<p>mkdir doesn't open the directory, so it drops its reference right away. ref goes to 0, but nlink is 1, so nothing is freed. The transaction is <b>{35, 46, 61, 60, 34}</b>, n = 5. That's the biggest one so far, but still within MAXOPBLOCKS = 10.</p>`,
+ apply(s,ev){ const a=I(s,24); a.locked=0; a.ref--; const ip=I(s,32); ip.locked=0; ip.ref--; }},
+...commitSteps(KM,'35, 46, 61, 60, 34','the mkdir'),
+{layer:'user', title:'mkdir() returns 0', stack:['main()  [user]'], code:'story', hl:['mkdir("/a/b");'],
+ explain:`<p>/a now contains <code>b → 32</code>. Inode 32 is a T_DIR with <code>.</code> and <code>..</code> in block 61, and /a's nlink is 2. Walkthrough ⑦ asks what happens if the power fails during this commit.</p>`,
+ apply(s){ s.mode='user'; s.regs.a0='0'; s.locals={}; }},
+];
+const MKDIR_COMMIT_POINT = S_MKDIR.findIndex(st=>st.title.startsWith('commit ②'));
+
+/* ---------- ⑦ crash + recovery ---------- */
+const S_CRASH = [
+{layer:'disk', title:'⚡ Power fails right after mkdir\'s write_head', stack:['(nothing is running)'], code:'write_head', hl:['bwrite(buf);'],
+ explain:`<p>We rewind to ⑥ right after the commit point. The header (<b>n = 5</b>) reached the disk, but install_trans never ran. Everything in <b>RAM is gone</b>: the buffer cache, itable, ftable, and the process with its fds.</p><p>On disk, the home blocks still show the <b>old</b> state: no "b" in /a, inode 32 free, bit 61 clear. But the log holds a <b>complete, committed</b> copy of the new blocks.</p>`,
+ apply(s,ev){ s.cache.forEach(x=>{x.b=null;x.valid=0;x.ref=0;x.c=null;}); s.itable=s.itable.map(()=>({inum:null,ref:0,valid:0}));
+   s.ftable=s.ftable.map(()=>({ref:0})); s.ofile=s.ofile.map(()=>null); s.log={outstanding:0,committing:0,n:0,blocks:[]};
+   s.mode='off'; s.regs={a0:'—',a1:'—',a2:'—',a7:'—'}; s.locals={}; s.user={}; ev.push(fl('#cache','RAM wiped: buffer cache, inode table, file table, processes','fl-evict')); }},
+{layer:'bcache', title:'Reboot: main() → binit(): an empty buffer cache', stack:['main','binit'], code:'bio', hl:['binit(void)','bcache.head.next = &bcache.head;','initsleeplock(&b->lock, "buffer");'],
+ explain:`<p>CPU 0 runs <code>main()</code>: kinit, kvminit, procinit, trapinit, plicinit, <b>binit</b> (links the empty buffers into the list), iinit, fileinit, virtio_disk_init, userinit.</p><p>The file system isn't touched yet. Reading it needs <code>sleep()</code>, and sleep needs a running process.</p>`,
+ apply(s){ s.mode='boot'; s.root=1; }},
+{layer:'disk', title:'First process → forkret → fsinit → readsb: bread(1)', stack:['forkret','fsinit','readsb','bread'], code:'boot', hl:['fsinit(ROOTDEV);','readsb(dev, &sb);','bp = bread(dev, 1);'],
+ explain:`<p>The first time a process runs, <code>forkret</code> calls <code>fsinit</code>. <code>readsb</code> reads block 1 (a MISS) to learn where the log, inodes and bitmap are.</p>`,
+ apply(s,ev){ touch(s,1,ev); }},
+{layer:'log', title:'initlog → recover_from_log → read_head: n = 5!', stack:['forkret','fsinit','initlog','recover_from_log','read_head'], code:'boot', hl:['initlog(dev, &sb);','recover_from_log();','log.lh.n = lh->n;'],
+ explain:`<p><code>read_head</code> loads block 2 (a MISS) into the in-memory header: <b>n = 5, [35, 46, 61, 60, 34]</b>. A non-zero n means a committed transaction may not have been installed yet.</p>`,
+ apply(s,ev){ const x=bread(s,2,ev); s.log.n=x.c.n; s.log.blocks=[...x.c.blocks]; brelse(s,x); ev.push(fl('#logPanel','in-memory header ← n = 5','fl-log')); }},
+{layer:'disk', title:'install_trans(1): copy log → home for all 5 blocks', stack:['forkret','fsinit','initlog','recover_from_log','install_trans'], code:'install_trans', hl:['install_trans(1);','memmove(dbuf->data, lbuf->data, BSIZE);','bwrite(dbuf);','if(recovering == 0)'],
+ explain:`<p>This is the same copy a normal commit does, but with <code>recovering = 1</code>, so there's <b>no bunpin</b> (nothing was pinned after the reboot). Replaying is <b>idempotent</b>: if the crash had hit halfway through an install, copying the same blocks again gives the same result.</p>`,
+ apply(s,ev){ installTrans(s,ev,true); }},
+{layer:'disk', title:'log.lh.n = 0; write_head(): log cleared', stack:['forkret','fsinit','initlog','recover_from_log','write_head'], code:'boot', hl:['log.lh.n = 0;','write_head(); // clear the log'],
+ explain:`<p>The log is erased, so a second crash during boot won't replay it again. Then <code>forkret</code> continues to <code>usertrapret</code> and init starts as usual.</p>`,
+ apply(s,ev){ eraseLog(s,ev); }},
+{layer:'user', title:'Result: /a/b exists. The mkdir survived the crash', stack:['init  [user]'], code:'boot', hl:['usertrapret();'],
+ explain:`<p>/a has <code>b → 32</code>, inode 32 is a T_DIR with <code>.</code> and <code>..</code>, bit 61 is set, and /a's nlink is 2. That's exactly the state after a successful mkdir.</p><p>If the crash had come <b>one step earlier</b> (header n = 0), recovery would do nothing and /a/b would simply not exist. Either way the file system is consistent: <b>never half a mkdir</b>. That guarantee is the whole point of the log.</p>`,
+ apply(s){ s.mode='user'; }},
+];
+
+const SCENARIOS = [
+  {id:'open',  n:'01', icon:'📂', title:'open()',        call:'open("/a/foo.txt", O_CREATE|O_RDWR)', blurb:'Create a file: path walk, inode allocation, directory entry, fd table, and a full log commit.', steps:S_OPEN},
+  {id:'write', n:'02', icon:'✍️', title:'write()',       call:'write(fd, "hello", 5)', blurb:'Grow a file: bmap → balloc → bitmap, bzero, copyin from user memory, offset update.', steps:S_WRITE},
+  {id:'read',  n:'03', icon:'📖', title:'open + read()', call:'read(fd2, buf, 3)', blurb:'A second open shares the inode but not the offset. Reads need no transaction.', steps:S_READ},
+  {id:'close', n:'04', icon:'🔒', title:'close()',       call:'close(fd2); close(fd)', blurb:'Reference counting in the file table and inode table. Why the inode survives.', steps:S_CLOSE},
+  {id:'unlink',n:'05', icon:'🗑️', title:'unlink()',      call:'unlink("/a/foo.txt")', blurb:'Remove a name, drop nlink to 0, truncate with bfree, and free the inode.', steps:S_UNLINK},
+  {id:'mkdir', n:'06', icon:'🗂️', title:'mkdir()',       call:'mkdir("/a/b")', blurb:'create(T_DIR): "." and "..", parent nlink++, reuse of the freed inode and block.', steps:S_MKDIR},
+  {id:'crash', n:'07', icon:'⚡', title:'Crash & reboot', call:'power loss → recover_from_log()', blurb:'The power fails after the commit point. Watch boot-time recovery replay the log.', steps:S_CRASH},
+];
+
+/* start state of each scenario = end state of the previous one (one continuous story) */
+const _startCache = {};
+function startState(k){
+  if(_startCache[k]) return clone(_startCache[k]);
+  let s;
+  if(k===0) s=initState();
+  else if(SCENARIOS[k].id==='crash'){ const m=SCENARIOS.findIndex(x=>x.id==='mkdir'); s=runTo(m, MKDIR_COMMIT_POINT).s; }
+  else { const p=k-1; s=runTo(p, SCENARIOS[p].steps.length-1).s; }
+  _startCache[k]=clone(s); return s;
+}
+function runTo(k, i){
+  const s=startState(k); let ev=[];
+  for(let j=0;j<=i;j++){ ev=[]; SCENARIOS[k].steps[j].apply(s,ev); }
+  return {s, ev};
+}
+function prevState(k,i){ return i<=0 ? startState(k) : runTo(k,i-1).s; }
+
+if(typeof module!=='undefined') module.exports={SCENARIOS,runTo,startState,crashOutcome,describe,INIT_DISK};
+
+const CODE = {
+user:{file:'user/myprog.c', src:String.raw`#include "kernel/types.h"
+#include "kernel/fcntl.h"   // O_RDONLY 0x000, O_WRONLY 0x001,
+                            // O_RDWR 0x002, O_CREATE 0x200, O_TRUNC 0x400
+#include "user/user.h"
+
+int
+main(void)
+{
+  int fd = open("/a/foo.txt", O_CREATE | O_RDWR);   // a0 = path, a1 = 0x202
+  if(fd < 0){
+    printf("open failed\n");
+    exit(1);
+  }
+  printf("got fd %d\n", fd);   // prints 3
+  write(fd, "hello", 5);
+  close(fd);
+  exit(0);
+}`},
+usys:{file:'user/usys.S (generated by usys.pl)', src:String.raw`# generated by usys.pl - do not edit
+#include "kernel/syscall.h"
+
+.global open
+open:
+ li a7, SYS_open      # SYS_open = 15 (kernel/syscall.h)
+ ecall                # trap into the kernel (supervisor mode)
+ ret                  # a0 now holds the return value (the fd)`},
+usertrap:{file:'kernel/trap.c', src:String.raw`//
+// handle an interrupt, exception, or system call from user space.
+// called from trampoline.S
+//
+void
+usertrap(void)
+{
+  int which_dev = 0;
+
+  if((r_sstatus() & SSTATUS_SPP) != 0)
+    panic("usertrap: not from user mode");
+
+  // send interrupts and exceptions to kerneltrap(),
+  // since we're now in the kernel.
+  w_stvec((uint64)kernelvec);
+
+  struct proc *p = myproc();
+
+  // save user program counter.
+  p->trapframe->epc = r_sepc();
+
+  if(r_scause() == 8){
+    // system call
+
+    if(killed(p))
+      exit(-1);
+
+    // sepc points to the ecall instruction,
+    // but we want to return to the next instruction.
+    p->trapframe->epc += 4;
+
+    // an interrupt will change sepc, scause, and sstatus,
+    // so enable only now that we're done with those registers.
+    intr_on();
+
+    syscall();
+  } else if((which_dev = devintr()) != 0){
+    // ok
+  } else {
+    printf("usertrap(): unexpected scause ...\n");
+    setkilled(p);
+  }
+
+  if(killed(p))
+    exit(-1);
+
+  usertrapret();
+}`},
+syscall:{file:'kernel/syscall.c', src:String.raw`static uint64 (*syscalls[])(void) = {
+[SYS_fork]    sys_fork,
+...
+[SYS_read]    sys_read,
+[SYS_open]    sys_open,     // index 15
+[SYS_write]   sys_write,
+...
+};
+
+void
+syscall(void)
+{
+  int num;
+  struct proc *p = myproc();
+
+  num = p->trapframe->a7;
+  if(num > 0 && num < NELEM(syscalls) && syscalls[num]) {
+    // Use num to lookup the system call function for num, call it,
+    // and store its return value in p->trapframe->a0
+    p->trapframe->a0 = syscalls[num]();
+  } else {
+    printf("%d %s: unknown sys call %d\n", p->pid, p->name, num);
+    p->trapframe->a0 = -1;
+  }
+}`},
+sys_open:{file:'kernel/sysfile.c', src:String.raw`uint64
+sys_open(void)
+{
+  char path[MAXPATH];
+  int fd, omode;
+  struct file *f;
+  struct inode *ip;
+  int n;
+
+  argint(1, &omode);
+  if((n = argstr(0, path, MAXPATH)) < 0)
+    return -1;
+
+  begin_op();
+
+  if(omode & O_CREATE){
+    ip = create(path, T_FILE, 0, 0);
+    if(ip == 0){
+      end_op();
+      return -1;
+    }
+  } else {
+    if((ip = namei(path)) == 0){
+      end_op();
+      return -1;
+    }
+    ilock(ip);
+    if(ip->type == T_DIR && omode != O_RDONLY){
+      iunlockput(ip);
+      end_op();
+      return -1;
+    }
+  }
+
+  if(ip->type == T_DEVICE && (ip->major < 0 || ip->major >= NDEV)){
+    iunlockput(ip);
+    end_op();
+    return -1;
+  }
+
+  if((f = filealloc()) == 0 || (fd = fdalloc(f)) < 0){
+    if(f)
+      fileclose(f);
+    iunlockput(ip);
+    end_op();
+    return -1;
+  }
+
+  if(ip->type == T_DEVICE){
+    f->type = FD_DEVICE;
+    f->major = ip->major;
+  } else {
+    f->type = FD_INODE;
+    f->off = 0;
+  }
+  f->ip = ip;
+  f->readable = !(omode & O_WRONLY);
+  f->writable = (omode & O_WRONLY) || (omode & O_RDWR);
+
+  if((omode & O_TRUNC) && ip->type == T_FILE){
+    itrunc(ip);
+  }
+
+  iunlock(ip);
+  end_op();
+
+  return fd;
+}`},
+create:{file:'kernel/sysfile.c', src:String.raw`static struct inode*
+create(char *path, short type, short major, short minor)
+{
+  struct inode *ip, *dp;
+  char name[DIRSIZ];
+
+  if((dp = nameiparent(path, name)) == 0)
+    return 0;
+
+  ilock(dp);
+
+  if((ip = dirlookup(dp, name, 0)) != 0){
+    iunlockput(dp);
+    ilock(ip);
+    if(type == T_FILE && (ip->type == T_FILE || ip->type == T_DEVICE))
+      return ip;
+    iunlockput(ip);
+    return 0;
+  }
+
+  if((ip = ialloc(dp->dev, type)) == 0){
+    iunlockput(dp);
+    return 0;
+  }
+
+  ilock(ip);
+  ip->major = major;
+  ip->minor = minor;
+  ip->nlink = 1;
+  iupdate(ip);
+
+  if(type == T_DIR){  // Create . and .. entries.
+    // No ip->nlink++ for ".": avoid cyclic ref count.
+    if(dirlink(ip, ".", ip->inum) < 0 || dirlink(ip, "..", dp->inum) < 0)
+      goto fail;
+  }
+
+  if(dirlink(dp, name, ip->inum) < 0)
+    goto fail;
+
+  if(type == T_DIR){
+    // now that success is guaranteed:
+    dp->nlink++;  // for ".."
+    iupdate(dp);
+  }
+
+  iunlockput(dp);   // <-- done with parent
+
+  return ip;
+
+ fail:
+  // something went wrong. de-allocate ip.
+  ip->nlink = 0;
+  iupdate(ip);
+  iunlockput(ip);
+  iunlockput(dp);
+  return 0;
+}`},
+namex:{file:'kernel/fs.c', src:String.raw`// Look up and return the inode for a path name.
+// If parent != 0, return the inode for the parent and copy the final
+// path element into name, which must have room for DIRSIZ bytes.
+// Must be called inside a transaction since it calls iput().
+static struct inode*
+namex(char *path, int nameiparent, char *name)
+{
+  struct inode *ip, *next;
+
+  if(*path == '/')
+    ip = iget(ROOTDEV, ROOTINO);
+  else
+    ip = idup(myproc()->cwd);
+
+  while((path = skipelem(path, name)) != 0){
+    ilock(ip);
+    if(ip->type != T_DIR){
+      iunlockput(ip);
+      return 0;
+    }
+    if(nameiparent && *path == '\0'){
+      // Stop one level early.
+      iunlock(ip);
+      return ip;
+    }
+    if((next = dirlookup(ip, name, 0)) == 0){
+      iunlockput(ip);
+      return 0;
+    }
+    iunlockput(ip);
+    ip = next;
+  }
+  if(nameiparent){
+    iput(ip);
+    return 0;
+  }
+  return ip;
+}
+
+struct inode*
+nameiparent(char *path, char *name)
+{
+  return namex(path, 1, name);
+}`},
+dirlookup:{file:'kernel/fs.c', src:String.raw`// Look for a directory entry in a directory.
+// If found, set *poff to byte offset of entry.
+struct inode*
+dirlookup(struct inode *dp, char *name, uint *poff)
+{
+  uint off, inum;
+  struct dirent de;
+
+  if(dp->type != T_DIR)
+    panic("dirlookup not DIR");
+
+  for(off = 0; off < dp->size; off += sizeof(de)){
+    if(readi(dp, 0, (uint64)&de, off, sizeof(de)) != sizeof(de))
+      panic("dirlookup read");
+    if(de.inum == 0)
+      continue;
+    if(namecmp(name, de.name) == 0){
+      // entry matches path element
+      if(poff)
+        *poff = off;
+      inum = de.inum;
+      return iget(dp->dev, inum);
+    }
+  }
+
+  return 0;
+}
+
+// ---- readi: used above, one 16-byte dirent per call ----
+int
+readi(struct inode *ip, int user_dst, uint64 dst, uint off, uint n)
+{
+  uint tot, m;
+  struct buf *bp;
+
+  if(off > ip->size || off + n < off)
+    return 0;
+  if(off + n > ip->size)
+    n = ip->size - off;
+
+  for(tot=0; tot<n; tot+=m, off+=m, dst+=m){
+    uint addr = bmap(ip, off/BSIZE);    // file block -> disk block
+    if(addr == 0)
+      break;
+    bp = bread(ip->dev, addr);          // buffer cache
+    m = min(n - tot, BSIZE - off%BSIZE);
+    either_copyout(user_dst, dst, bp->data + (off % BSIZE), m);
+    brelse(bp);
+  }
+  return tot;
+}`},
+iget:{file:'kernel/fs.c', src:String.raw`// Find the inode with number inum on device dev
+// and return the in-memory copy. Does not lock
+// the inode and does not read it from disk.
+static struct inode*
+iget(uint dev, uint inum)
+{
+  struct inode *ip, *empty;
+
+  acquire(&itable.lock);
+
+  // Is the inode already in the table?
+  empty = 0;
+  for(ip = &itable.inode[0]; ip < &itable.inode[NINODE]; ip++){
+    if(ip->ref > 0 && ip->dev == dev && ip->inum == inum){
+      ip->ref++;
+      release(&itable.lock);
+      return ip;
+    }
+    if(empty == 0 && ip->ref == 0)    // Remember empty slot.
+      empty = ip;
+  }
+
+  // Recycle an inode entry.
+  if(empty == 0)
+    panic("iget: no inodes");
+
+  ip = empty;
+  ip->dev = dev;
+  ip->inum = inum;
+  ip->ref = 1;
+  ip->valid = 0;
+  release(&itable.lock);
+
+  return ip;
+}`},
+ilock:{file:'kernel/fs.c', src:String.raw`// Lock the given inode.
+// Reads the inode from disk if necessary.
+void
+ilock(struct inode *ip)
+{
+  struct buf *bp;
+  struct dinode *dip;
+
+  if(ip == 0 || ip->ref < 1)
+    panic("ilock");
+
+  acquiresleep(&ip->lock);
+
+  if(ip->valid == 0){
+    bp = bread(ip->dev, IBLOCK(ip->inum, sb));
+    dip = (struct dinode*)bp->data + ip->inum%IPB;
+    ip->type = dip->type;
+    ip->major = dip->major;
+    ip->minor = dip->minor;
+    ip->nlink = dip->nlink;
+    ip->size = dip->size;
+    memmove(ip->addrs, dip->addrs, sizeof(ip->addrs));
+    brelse(bp);
+    ip->valid = 1;
+    if(ip->type == 0)
+      panic("ilock: no type");
+  }
+}
+
+// Common idiom: unlock, then put.
+void
+iunlockput(struct inode *ip)
+{
+  iunlock(ip);
+  iput(ip);
+}`},
+ialloc:{file:'kernel/fs.c', src:String.raw`// Allocate an inode on device dev.
+// Mark it as allocated by  giving it type type.
+// Returns an unlocked but allocated and referenced inode,
+// or NULL if there is no free inode.
+struct inode*
+ialloc(uint dev, short type)
+{
+  int inum;
+  struct buf *bp;
+  struct dinode *dip;
+
+  for(inum = 1; inum < sb.ninodes; inum++){
+    bp = bread(dev, IBLOCK(inum, sb));
+    dip = (struct dinode*)bp->data + inum%IPB;
+    if(dip->type == 0){  // a free inode
+      memset(dip, 0, sizeof(*dip));
+      dip->type = type;
+      log_write(bp);   // mark it allocated on the disk
+      brelse(bp);
+      return iget(dev, inum);
+    }
+    brelse(bp);
+  }
+  printf("ialloc: no inodes\n");
+  return 0;
+}`},
+iupdate:{file:'kernel/fs.c', src:String.raw`// Copy a modified in-memory inode to disk.
+// Must be called after every change to an ip->xxx field
+// that lives on disk.
+// Caller must hold ip->lock.
+void
+iupdate(struct inode *ip)
+{
+  struct buf *bp;
+  struct dinode *dip;
+
+  bp = bread(ip->dev, IBLOCK(ip->inum, sb));
+  dip = (struct dinode*)bp->data + ip->inum%IPB;
+  dip->type = ip->type;
+  dip->major = ip->major;
+  dip->minor = ip->minor;
+  dip->nlink = ip->nlink;
+  dip->size = ip->size;
+  memmove(dip->addrs, ip->addrs, sizeof(ip->addrs));
+  log_write(bp);
+  brelse(bp);
+}`},
+dirlink:{file:'kernel/fs.c', src:String.raw`// Write a new directory entry (name, inum) into the directory dp.
+// Returns 0 on success, -1 on failure (e.g. out of disk blocks).
+int
+dirlink(struct inode *dp, char *name, uint inum)
+{
+  int off;
+  struct dirent de;
+  struct inode *ip;
+
+  // Check that name is not present.
+  if((ip = dirlookup(dp, name, 0)) != 0){
+    iput(ip);
+    return -1;
+  }
+
+  // Look for an empty dirent.
+  for(off = 0; off < dp->size; off += sizeof(de)){
+    if(readi(dp, 0, (uint64)&de, off, sizeof(de)) != sizeof(de))
+      panic("dirlink read");
+    if(de.inum == 0)
+      break;
+  }
+
+  strncpy(de.name, name, DIRSIZ);
+  de.inum = inum;
+  if(writei(dp, 0, (uint64)&de, off, sizeof(de)) != sizeof(de))
+    return -1;
+
+  return 0;
+}`},
+writei:{file:'kernel/fs.c', src:String.raw`// Write data to inode.
+// Caller must hold ip->lock.
+int
+writei(struct inode *ip, int user_src, uint64 src, uint off, uint n)
+{
+  uint tot, m;
+  struct buf *bp;
+
+  if(off > ip->size || off + n < off)
+    return -1;
+  if(off + n > MAXFILE*BSIZE)
+    return -1;
+
+  for(tot=0; tot<n; tot+=m, off+=m, src+=m){
+    uint addr = bmap(ip, off/BSIZE);   // may call balloc() for a new block
+    if(addr == 0)
+      break;
+    bp = bread(ip->dev, addr);
+    m = min(n - tot, BSIZE - off%BSIZE);
+    if(either_copyin(bp->data + (off % BSIZE), user_src, src, m) == -1) {
+      brelse(bp);
+      break;
+    }
+    log_write(bp);
+    brelse(bp);
+  }
+
+  if(off > ip->size)
+    ip->size = off;
+
+  // write the i-node back to disk even if the size didn't change
+  // because the loop above might have called bmap() and added a new
+  // block to ip->addrs[].
+  iupdate(ip);
+
+  return tot;
+}`},
+begin_op:{file:'kernel/log.c', src:String.raw`// called at the start of each FS system call.
+void
+begin_op(void)
+{
+  acquire(&log.lock);
+  while(1){
+    if(log.committing){
+      sleep(&log, &log.lock);
+    } else if(log.lh.n + (log.outstanding+1)*MAXOPBLOCKS > LOGSIZE){
+      // this op might exhaust log space; wait for commit.
+      sleep(&log, &log.lock);
+    } else {
+      log.outstanding += 1;
+      release(&log.lock);
+      break;
+    }
+  }
+}`},
+log_write:{file:'kernel/log.c', src:String.raw`// Caller has modified b->data and is done with the buffer.
+// Record the block number and pin in the cache by increasing refcnt.
+// commit()/write_log() will do the disk write.
+//
+// log_write() replaces bwrite(); a typical use is:
+//   bp = bread(...)
+//   modify bp->data[]
+//   log_write(bp)
+//   brelse(bp)
+void
+log_write(struct buf *b)
+{
+  int i;
+
+  acquire(&log.lock);
+  if (log.lh.n >= LOGSIZE || log.lh.n >= log.size - 1)
+    panic("too big a transaction");
+  if (log.outstanding < 1)
+    panic("log_write outside of trans");
+
+  for (i = 0; i < log.lh.n; i++) {
+    if (log.lh.block[i] == b->blockno)   // log absorption
+      break;
+  }
+  log.lh.block[i] = b->blockno;
+  if (i == log.lh.n) {  // Add new block to log?
+    bpin(b);
+    log.lh.n++;
+  }
+  release(&log.lock);
+}`},
+end_op:{file:'kernel/log.c', src:String.raw`// called at the end of each FS system call.
+// commits if this was the last outstanding operation.
+void
+end_op(void)
+{
+  int do_commit = 0;
+
+  acquire(&log.lock);
+  log.outstanding -= 1;
+  if(log.committing)
+    panic("log.committing");
+  if(log.outstanding == 0){
+    do_commit = 1;
+    log.committing = 1;
+  } else {
+    // begin_op() may be waiting for log space,
+    // and decrementing log.outstanding has decreased
+    // the amount of reserved space.
+    wakeup(&log);
+  }
+  release(&log.lock);
+
+  if(do_commit){
+    // call commit w/o holding locks, since not allowed
+    // to sleep with locks.
+    commit();
+    acquire(&log.lock);
+    log.committing = 0;
+    wakeup(&log);
+    release(&log.lock);
+  }
+}`},
+commit:{file:'kernel/log.c', src:String.raw`static void
+commit()
+{
+  if (log.lh.n > 0) {
+    write_log();     // Write modified blocks from cache to log
+    write_head();    // Write header to disk -- the real commit
+    install_trans(0); // Now install writes to home locations
+    log.lh.n = 0;
+    write_head();    // Erase the transaction from the log
+  }
+}`},
+write_log:{file:'kernel/log.c', src:String.raw`// Copy modified blocks from cache to log.
+static void
+write_log(void)
+{
+  int tail;
+
+  for (tail = 0; tail < log.lh.n; tail++) {
+    struct buf *to = bread(log.dev, log.start+tail+1); // log block
+    struct buf *from = bread(log.dev, log.lh.block[tail]); // cache block
+    memmove(to->data, from->data, BSIZE);
+    bwrite(to);  // write the log
+    brelse(from);
+    brelse(to);
+  }
+}
+
+static void
+commit()
+{
+  if (log.lh.n > 0) {
+    write_log();     // Write modified blocks from cache to log
+    write_head();    // Write header to disk -- the real commit
+    install_trans(0); // Now install writes to home locations
+    log.lh.n = 0;
+    write_head();    // Erase the transaction from the log
+  }
+}`},
+write_head:{file:'kernel/log.c', src:String.raw`// Write in-memory log header to disk.
+// This is the true point at which the
+// current transaction commits.
+static void
+write_head(void)
+{
+  struct buf *buf = bread(log.dev, log.start);
+  struct logheader *hb = (struct logheader *) (buf->data);
+  int i;
+  hb->n = log.lh.n;
+  for (i = 0; i < log.lh.n; i++) {
+    hb->block[i] = log.lh.block[i];
+  }
+  bwrite(buf);
+  brelse(buf);
+}`},
+install_trans:{file:'kernel/log.c', src:String.raw`// Copy committed blocks from log to their home location
+static void
+install_trans(int recovering)
+{
+  int tail;
+
+  for (tail = 0; tail < log.lh.n; tail++) {
+    struct buf *lbuf = bread(log.dev, log.start+tail+1); // read log block
+    struct buf *dbuf = bread(log.dev, log.lh.block[tail]); // read dst
+    memmove(dbuf->data, lbuf->data, BSIZE);  // copy block to dst
+    bwrite(dbuf);  // write dst to disk
+    if(recovering == 0)
+      bunpin(dbuf);
+    brelse(lbuf);
+    brelse(dbuf);
+  }
+}
+
+// at boot: called from initlog() -> recover_from_log()
+static void
+recover_from_log(void)
+{
+  read_head();
+  install_trans(1); // if committed, copy from log to disk
+  log.lh.n = 0;
+  write_head(); // clear the log
+}`},
+filealloc:{file:'kernel/file.c', src:String.raw`struct {
+  struct spinlock lock;
+  struct file file[NFILE];     // NFILE = 100, shared by all processes
+} ftable;
+
+// Allocate a file structure.
+struct file*
+filealloc(void)
+{
+  struct file *f;
+
+  acquire(&ftable.lock);
+  for(f = ftable.file; f < ftable.file + NFILE; f++){
+    if(f->ref == 0){
+      f->ref = 1;
+      release(&ftable.lock);
+      return f;
+    }
+  }
+  release(&ftable.lock);
+  return 0;
+}`},
+fdalloc:{file:'kernel/sysfile.c', src:String.raw`// Allocate a file descriptor for the given file.
+// Takes over file reference from caller on success.
+static int
+fdalloc(struct file *f)
+{
+  int fd;
+  struct proc *p = myproc();
+
+  for(fd = 0; fd < NOFILE; fd++){
+    if(p->ofile[fd] == 0){
+      p->ofile[fd] = f;
+      return fd;
+    }
+  }
+  return -1;
+}`},
+usertrapret:{file:'kernel/trap.c', src:String.raw`// return to user space
+void
+usertrapret(void)
+{
+  struct proc *p = myproc();
+
+  // we're about to switch the destination of traps from
+  // kerneltrap() to usertrap(), so turn off interrupts until
+  // we're back in user space, where usertrap() is correct.
+  intr_off();
+
+  // send syscalls, interrupts, and exceptions to uservec in trampoline.S
+  uint64 trampoline_uservec = TRAMPOLINE + (uservec - trampoline);
+  w_stvec(trampoline_uservec);
+
+  // set up trapframe values that uservec will need when
+  // the process next traps into the kernel.
+  p->trapframe->kernel_satp = r_satp();         // kernel page table
+  p->trapframe->kernel_sp = p->kstack + PGSIZE; // process's kernel stack
+  p->trapframe->kernel_trap = (uint64)usertrap;
+  p->trapframe->kernel_hartid = r_tp();
+
+  // set S Previous Privilege mode to User.
+  unsigned long x = r_sstatus();
+  x &= ~SSTATUS_SPP; // clear SPP to 0 for user mode
+  x |= SSTATUS_SPIE; // enable interrupts in user mode
+  w_sstatus(x);
+
+  // set S Exception Program Counter to the saved user pc.
+  w_sepc(p->trapframe->epc);
+
+  // tell trampoline.S the user page table to switch to.
+  uint64 satp = MAKE_SATP(p->pagetable);
+
+  // jump to userret in trampoline.S at the top of memory, which
+  // switches to the user page table, restores user registers,
+  // and switches to user mode with sret.
+  uint64 trampoline_userret = TRAMPOLINE + (userret - trampoline);
+  ((void (*)(uint64))trampoline_userret)(satp);
+}`},
+bio:{file:'kernel/bio.c', src:String.raw`static struct buf*
+bget(uint dev, uint blockno)
+{
+  struct buf *b;
+
+  acquire(&bcache.lock);
+
+  // Is the block already cached?
+  for(b = bcache.head.next; b != &bcache.head; b = b->next){
+    if(b->dev == dev && b->blockno == blockno){
+      b->refcnt++;
+      release(&bcache.lock);
+      acquiresleep(&b->lock);
+      return b;
+    }
+  }
+
+  // Not cached.
+  // Recycle the least recently used (LRU) unused buffer.
+  for(b = bcache.head.prev; b != &bcache.head; b = b->prev){
+    if(b->refcnt == 0) {
+      b->dev = dev;
+      b->blockno = blockno;
+      b->valid = 0;
+      b->refcnt = 1;
+      release(&bcache.lock);
+      acquiresleep(&b->lock);
+      return b;
+    }
+  }
+  panic("bget: no buffers");
+}
+
+// Return a locked buf with the contents of the indicated block.
+struct buf*
+bread(uint dev, uint blockno)
+{
+  struct buf *b;
+
+  b = bget(dev, blockno);
+  if(!b->valid) {
+    virtio_disk_rw(b, 0);
+    b->valid = 1;
+  }
+  return b;
+}
+
+// Write b's contents to disk.  Must be locked.
+void
+bwrite(struct buf *b)
+{
+  if(!holdingsleep(&b->lock))
+    panic("bwrite");
+  virtio_disk_rw(b, 1);
+}
+
+// Release a locked buffer.
+// Move to the head of the most-recently-used list.
+void
+brelse(struct buf *b)
+{
+  if(!holdingsleep(&b->lock))
+    panic("brelse");
+
+  releasesleep(&b->lock);
+
+  acquire(&bcache.lock);
+  b->refcnt--;
+  if (b->refcnt == 0) {
+    // no one is waiting for it.
+    b->next->prev = b->prev;
+    b->prev->next = b->next;
+    b->next = bcache.head.next;
+    b->prev = &bcache.head;
+    bcache.head.next->prev = b;
+    bcache.head.next = b;
+  }
+
+  release(&bcache.lock);
+}
+
+void
+bpin(struct buf *b) {
+  acquire(&bcache.lock);
+  b->refcnt++;
+  release(&bcache.lock);
+}
+
+void
+bunpin(struct buf *b) {
+  acquire(&bcache.lock);
+  b->refcnt--;
+  release(&bcache.lock);
+}`},
+};
+Object.assign(CODE, {
+story:{file:'user/fsdemo.c  (the story every walkthrough follows)', src:String.raw`#include "kernel/types.h"
+#include "kernel/fcntl.h"
+#include "user/user.h"
+
+int
+main(void)
+{
+  char buf[8];
+
+  // (1) create + open
+  int fd = open("/a/foo.txt", O_CREATE | O_RDWR);    // fd = 3
+
+  // (2) write 5 bytes
+  write(fd, "hello", 5);                             // off 0 -> 5
+
+  // (3) open again read-only, read 3 bytes
+  int fd2 = open("/a/foo.txt", O_RDONLY);            // fd2 = 4
+  int n = read(fd2, buf, 3);                         // n = 3, "hel"
+
+  // (4) close both
+  close(fd2);
+  close(fd);
+
+  // (5) delete the name (and so the file)
+  unlink("/a/foo.txt");
+
+  // (6) make a directory
+  mkdir("/a/b");
+
+  exit(0);
+}`},
+usys:{file:'user/usys.S (generated by usys.pl)', src:String.raw`# generated by usys.pl - do not edit
+#include "kernel/syscall.h"
+
+.global read
+read:
+ li a7, SYS_read      # 5
+ ecall
+ ret
+.global open
+open:
+ li a7, SYS_open      # 15
+ ecall                # trap into the kernel (supervisor mode)
+ ret                  # a0 holds the return value
+.global write
+write:
+ li a7, SYS_write     # 16
+ ecall
+ ret
+.global unlink
+unlink:
+ li a7, SYS_unlink    # 18
+ ecall
+ ret
+.global mkdir
+mkdir:
+ li a7, SYS_mkdir     # 20
+ ecall
+ ret
+.global close
+close:
+ li a7, SYS_close     # 21
+ ecall
+ ret`},
+bio:{file:'kernel/bio.c', src:String.raw`struct {
+  struct spinlock lock;
+  struct buf buf[NBUF];
+  // Linked list of all buffers, through prev/next.
+  // head.next is most recent, head.prev is least.
+  struct buf head;
+} bcache;
+
+void
+binit(void)
+{
+  struct buf *b;
+
+  initlock(&bcache.lock, "bcache");
+
+  // Create linked list of buffers
+  bcache.head.prev = &bcache.head;
+  bcache.head.next = &bcache.head;
+  for(b = bcache.buf; b < bcache.buf+NBUF; b++){
+    b->next = bcache.head.next;
+    b->prev = &bcache.head;
+    initsleeplock(&b->lock, "buffer");
+    bcache.head.next->prev = b;
+    bcache.head.next = b;
+  }
+}
+
+static struct buf*
+bget(uint dev, uint blockno)
+{
+  struct buf *b;
+
+  acquire(&bcache.lock);
+
+  // Is the block already cached?
+  for(b = bcache.head.next; b != &bcache.head; b = b->next){
+    if(b->dev == dev && b->blockno == blockno){
+      b->refcnt++;
+      release(&bcache.lock);
+      acquiresleep(&b->lock);
+      return b;
+    }
+  }
+
+  // Not cached.
+  // Recycle the least recently used (LRU) unused buffer.
+  for(b = bcache.head.prev; b != &bcache.head; b = b->prev){
+    if(b->refcnt == 0) {
+      b->dev = dev;
+      b->blockno = blockno;
+      b->valid = 0;
+      b->refcnt = 1;
+      release(&bcache.lock);
+      acquiresleep(&b->lock);
+      return b;
+    }
+  }
+  panic("bget: no buffers");
+}
+
+// Return a locked buf with the contents of the indicated block.
+struct buf*
+bread(uint dev, uint blockno)
+{
+  struct buf *b;
+
+  b = bget(dev, blockno);
+  if(!b->valid) {
+    virtio_disk_rw(b, 0);
+    b->valid = 1;
+  }
+  return b;
+}
+
+// Write b's contents to disk.  Must be locked.
+void
+bwrite(struct buf *b)
+{
+  if(!holdingsleep(&b->lock))
+    panic("bwrite");
+  virtio_disk_rw(b, 1);
+}
+
+// Release a locked buffer.
+// Move to the head of the most-recently-used list.
+void
+brelse(struct buf *b)
+{
+  if(!holdingsleep(&b->lock))
+    panic("brelse");
+
+  releasesleep(&b->lock);
+
+  acquire(&bcache.lock);
+  b->refcnt--;
+  if (b->refcnt == 0) {
+    // no one is waiting for it.
+    b->next->prev = b->prev;
+    b->prev->next = b->next;
+    b->next = bcache.head.next;
+    b->prev = &bcache.head;
+    bcache.head.next->prev = b;
+    bcache.head.next = b;
+  }
+
+  release(&bcache.lock);
+}
+
+void
+bpin(struct buf *b) {
+  acquire(&bcache.lock);
+  b->refcnt++;
+  release(&bcache.lock);
+}
+
+void
+bunpin(struct buf *b) {
+  acquire(&bcache.lock);
+  b->refcnt--;
+  release(&bcache.lock);
+}`},
+sys_write:{file:'kernel/sysfile.c', src:String.raw`// Fetch the nth word-sized system call argument as a file descriptor
+// and return both the descriptor and the corresponding struct file.
+static int
+argfd(int n, int *pfd, struct file **pf)
+{
+  int fd;
+  struct file *f;
+
+  argint(n, &fd);
+  if(fd < 0 || fd >= NOFILE || (f=myproc()->ofile[fd]) == 0)
+    return -1;
+  if(pfd)
+    *pfd = fd;
+  if(pf)
+    *pf = f;
+  return 0;
+}
+
+uint64
+sys_write(void)
+{
+  struct file *f;
+  int n;
+  uint64 p;
+
+  argaddr(1, &p);
+  argint(2, &n);
+  if(argfd(0, 0, &f) < 0)
+    return -1;
+
+  return filewrite(f, p, n);
+}`},
+filewrite:{file:'kernel/file.c', src:String.raw`// Write to file f.
+// addr is a user virtual address.
+int
+filewrite(struct file *f, uint64 addr, int n)
+{
+  int r, ret = 0;
+
+  if(f->writable == 0)
+    return -1;
+
+  if(f->type == FD_PIPE){
+    ret = pipewrite(f->pipe, addr, n);
+  } else if(f->type == FD_DEVICE){
+    if(f->major < 0 || f->major >= NDEV || !devsw[f->major].write)
+      return -1;
+    ret = devsw[f->major].write(1, addr, n);
+  } else if(f->type == FD_INODE){
+    // write a few blocks at a time to avoid exceeding
+    // the maximum log transaction size, including
+    // i-node, indirect block, allocation blocks,
+    // and 2 blocks of slop for non-aligned writes.
+    int max = ((MAXOPBLOCKS-1-1-2) / 2) * BSIZE;
+    int i = 0;
+    while(i < n){
+      int n1 = n - i;
+      if(n1 > max)
+        n1 = max;
+
+      begin_op();
+      ilock(f->ip);
+      if ((r = writei(f->ip, 1, addr + i, f->off, n1)) > 0)
+        f->off += r;
+      iunlock(f->ip);
+      end_op();
+
+      if(r != n1){
+        // error from writei
+        break;
+      }
+      i += r;
+    }
+    ret = (i == n ? n : -1);
+  } else {
+    panic("filewrite");
+  }
+
+  return ret;
+}`},
+bmap:{file:'kernel/fs.c', src:String.raw`// Return the disk block address of the nth block in inode ip.
+// If there is no such block, bmap allocates one.
+// returns 0 if out of disk space.
+static uint
+bmap(struct inode *ip, uint bn)
+{
+  uint addr, *a;
+  struct buf *bp;
+
+  if(bn < NDIRECT){
+    if((addr = ip->addrs[bn]) == 0){
+      addr = balloc(ip->dev);
+      if(addr == 0)
+        return 0;
+      ip->addrs[bn] = addr;
+    }
+    return addr;
+  }
+  bn -= NDIRECT;
+
+  if(bn < NINDIRECT){
+    // Load indirect block, allocating if necessary.
+    if((addr = ip->addrs[NDIRECT]) == 0){
+      addr = balloc(ip->dev);
+      if(addr == 0)
+        return 0;
+      ip->addrs[NDIRECT] = addr;
+    }
+    bp = bread(ip->dev, addr);
+    a = (uint*)bp->data;
+    if((addr = a[bn]) == 0){
+      addr = balloc(ip->dev);
+      if(addr){
+        a[bn] = addr;
+        log_write(bp);
+      }
+    }
+    brelse(bp);
+    return addr;
+  }
+
+  panic("bmap: out of range");
+}`},
+balloc:{file:'kernel/fs.c', src:String.raw`// Zero a block.
+static void
+bzero(int dev, int bno)
+{
+  struct buf *bp;
+
+  bp = bread(dev, bno);
+  memset(bp->data, 0, BSIZE);
+  log_write(bp);
+  brelse(bp);
+}
+
+// Allocate a zeroed disk block.
+// returns 0 if out of disk space.
+static uint
+balloc(uint dev)
+{
+  int b, bi, m;
+  struct buf *bp;
+
+  bp = 0;
+  for(b = 0; b < sb.size; b += BPB){
+    bp = bread(dev, BBLOCK(b, sb));
+    for(bi = 0; bi < BPB && b + bi < sb.size; bi++){
+      m = 1 << (bi % 8);
+      if((bp->data[bi/8] & m) == 0){  // Is block free?
+        bp->data[bi/8] |= m;  // Mark block in use.
+        log_write(bp);
+        brelse(bp);
+        bzero(dev, b + bi);
+        return b + bi;
+      }
+    }
+    brelse(bp);
+  }
+  printf("balloc: out of blocks\n");
+  return 0;
+}`},
+readi:{file:'kernel/fs.c', src:String.raw`// Read data from inode.
+// Caller must hold ip->lock.
+// If user_dst==1, then dst is a user virtual address;
+// otherwise, dst is a kernel address.
+int
+readi(struct inode *ip, int user_dst, uint64 dst, uint off, uint n)
+{
+  uint tot, m;
+  struct buf *bp;
+
+  if(off > ip->size || off + n < off)
+    return 0;
+  if(off + n > ip->size)
+    n = ip->size - off;
+
+  for(tot=0; tot<n; tot+=m, off+=m, dst+=m){
+    uint addr = bmap(ip, off/BSIZE);
+    if(addr == 0)
+      break;
+    bp = bread(ip->dev, addr);
+    m = min(n - tot, BSIZE - off%BSIZE);
+    if(either_copyout(user_dst, dst, bp->data + (off % BSIZE), m) == -1) {
+      brelse(bp);
+      tot = -1;
+      break;
+    }
+    brelse(bp);
+  }
+  return tot;
+}`},
+sys_read:{file:'kernel/sysfile.c', src:String.raw`uint64
+sys_read(void)
+{
+  struct file *f;
+  int n;
+  uint64 p;
+
+  argaddr(1, &p);
+  argint(2, &n);
+  if(argfd(0, 0, &f) < 0)
+    return -1;
+  return fileread(f, p, n);
+}`},
+fileread:{file:'kernel/file.c', src:String.raw`// Read from file f.
+// addr is a user virtual address.
+int
+fileread(struct file *f, uint64 addr, int n)
+{
+  int r = 0;
+
+  if(f->readable == 0)
+    return -1;
+
+  if(f->type == FD_PIPE){
+    r = piperead(f->pipe, addr, n);
+  } else if(f->type == FD_DEVICE){
+    if(f->major < 0 || f->major >= NDEV || !devsw[f->major].read)
+      return -1;
+    r = devsw[f->major].read(1, addr, n);
+  } else if(f->type == FD_INODE){
+    ilock(f->ip);
+    if((r = readi(f->ip, 1, addr, f->off, n)) > 0)
+      f->off += r;
+    iunlock(f->ip);
+  } else {
+    panic("fileread");
+  }
+
+  return r;
+}`},
+sys_close:{file:'kernel/sysfile.c', src:String.raw`uint64
+sys_close(void)
+{
+  int fd;
+  struct file *f;
+
+  if(argfd(0, &fd, &f) < 0)
+    return -1;
+  myproc()->ofile[fd] = 0;
+  fileclose(f);
+  return 0;
+}`},
+fileclose:{file:'kernel/file.c', src:String.raw`// Close file f.  (Decrement ref count, close when reaches 0.)
+void
+fileclose(struct file *f)
+{
+  struct file ff;
+
+  acquire(&ftable.lock);
+  if(f->ref < 1)
+    panic("fileclose");
+  if(--f->ref > 0){
+    release(&ftable.lock);
+    return;
+  }
+  ff = *f;
+  f->ref = 0;
+  f->type = FD_NONE;
+  release(&ftable.lock);
+
+  if(ff.type == FD_PIPE){
+    pipeclose(ff.pipe, ff.writable);
+  } else if(ff.type == FD_INODE || ff.type == FD_DEVICE){
+    begin_op();
+    iput(ff.ip);
+    end_op();
+  }
+}`},
+iput:{file:'kernel/fs.c', src:String.raw`// Drop a reference to an in-memory inode.
+// If that was the last reference, the inode table entry can
+// be recycled.
+// If that was the last reference and the inode has no links
+// to it, free the inode (and its content) on disk.
+// All calls to iput() must be inside a transaction in
+// case it has to free the inode.
+void
+iput(struct inode *ip)
+{
+  acquire(&itable.lock);
+
+  if(ip->ref == 1 && ip->valid && ip->nlink == 0){
+    // inode has no links and no other references: truncate and free.
+
+    // ip->ref == 1 means no other process can have ip locked,
+    // so this acquiresleep() won't block (or deadlock).
+    acquiresleep(&ip->lock);
+
+    release(&itable.lock);
+
+    itrunc(ip);
+    ip->type = 0;
+    iupdate(ip);
+    ip->valid = 0;
+
+    releasesleep(&ip->lock);
+
+    acquire(&itable.lock);
+  }
+
+  ip->ref--;
+  release(&itable.lock);
+}`},
+itrunc:{file:'kernel/fs.c', src:String.raw`// Truncate inode (discard contents).
+// Caller must hold ip->lock.
+void
+itrunc(struct inode *ip)
+{
+  int i, j;
+  struct buf *bp;
+  uint *a;
+
+  for(i = 0; i < NDIRECT; i++){
+    if(ip->addrs[i]){
+      bfree(ip->dev, ip->addrs[i]);
+      ip->addrs[i] = 0;
+    }
+  }
+
+  if(ip->addrs[NDIRECT]){
+    bp = bread(ip->dev, ip->addrs[NDIRECT]);
+    a = (uint*)bp->data;
+    for(j = 0; j < NINDIRECT; j++){
+      if(a[j])
+        bfree(ip->dev, a[j]);
+    }
+    brelse(bp);
+    bfree(ip->dev, ip->addrs[NDIRECT]);
+    ip->addrs[NDIRECT] = 0;
+  }
+
+  ip->size = 0;
+  iupdate(ip);
+}
+
+// Free a disk block.
+static void
+bfree(int dev, uint b)
+{
+  struct buf *bp;
+  int bi, m;
+
+  bp = bread(dev, BBLOCK(b, sb));
+  bi = b % BPB;
+  m = 1 << (bi % 8);
+  if((bp->data[bi/8] & m) == 0)
+    panic("freeing free block");
+  bp->data[bi/8] &= ~m;
+  log_write(bp);
+  brelse(bp);
+}`},
+sys_unlink:{file:'kernel/sysfile.c', src:String.raw`uint64
+sys_unlink(void)
+{
+  struct inode *ip, *dp;
+  struct dirent de;
+  char name[DIRSIZ], path[MAXPATH];
+  uint off;
+
+  if(argstr(0, path, MAXPATH) < 0)
+    return -1;
+
+  begin_op();
+  if((dp = nameiparent(path, name)) == 0){
+    end_op();
+    return -1;
+  }
+
+  ilock(dp);
+
+  // Cannot unlink "." or "..".
+  if(namecmp(name, ".") == 0 || namecmp(name, "..") == 0)
+    goto bad;
+
+  if((ip = dirlookup(dp, name, &off)) == 0)
+    goto bad;
+  ilock(ip);
+
+  if(ip->nlink < 1)
+    panic("unlink: nlink < 1");
+  if(ip->type == T_DIR && !isdirempty(ip)){
+    iunlockput(ip);
+    goto bad;
+  }
+
+  memset(&de, 0, sizeof(de));
+  if(writei(dp, 0, (uint64)&de, off, sizeof(de)) != sizeof(de))
+    panic("unlink: writei");
+  if(ip->type == T_DIR){
+    dp->nlink--;
+    iupdate(dp);
+  }
+  iunlockput(dp);
+
+  ip->nlink--;
+  iupdate(ip);
+  iunlockput(ip);
+
+  end_op();
+
+  return 0;
+
+bad:
+  iunlockput(dp);
+  end_op();
+  return -1;
+}`},
+sys_mkdir:{file:'kernel/sysfile.c', src:String.raw`uint64
+sys_mkdir(void)
+{
+  char path[MAXPATH];
+  struct inode *ip;
+
+  begin_op();
+  if(argstr(0, path, MAXPATH) < 0 || (ip = create(path, T_DIR, 0, 0)) == 0){
+    end_op();
+    return -1;
+  }
+  iunlockput(ip);
+  end_op();
+  return 0;
+}`},
+boot:{file:'kernel/proc.c · fs.c · log.c (boot path)', src:String.raw`// proc.c: a fork child's very first scheduling by scheduler()
+// will swtch to forkret.
+void
+forkret(void)
+{
+  static int first = 1;
+
+  // Still holding p->lock from scheduler.
+  release(&myproc()->lock);
+
+  if (first) {
+    // File system initialization must be run in the context of a
+    // regular process (e.g., because it calls sleep), and thus cannot
+    // be run from main().
+    fsinit(ROOTDEV);
+
+    first = 0;
+    // ensure other cores see first=0.
+    __sync_synchronize();
+  }
+
+  usertrapret();
+}
+
+// fs.c
+void
+fsinit(int dev) {
+  readsb(dev, &sb);
+  if(sb.magic != FSMAGIC)
+    panic("invalid file system");
+  initlog(dev, &sb);
+}
+
+static void
+readsb(int dev, struct superblock *sb)
+{
+  struct buf *bp;
+
+  bp = bread(dev, 1);
+  memmove(sb, bp->data, sizeof(*sb));
+  brelse(bp);
+}
+
+// log.c
+void
+initlog(int dev, struct superblock *sb)
+{
+  if (sizeof(struct logheader) >= BSIZE)
+    panic("initlog: too big logheader");
+
+  initlock(&log.lock, "log");
+  log.start = sb->logstart;
+  log.size = sb->nlog;
+  log.dev = dev;
+  recover_from_log();
+}
+
+// Read the log header from disk into the in-memory log header
+static void
+read_head(void)
+{
+  struct buf *buf = bread(log.dev, log.start);
+  struct logheader *lh = (struct logheader *) (buf->data);
+  int i;
+  log.lh.n = lh->n;
+  for (i = 0; i < log.lh.n; i++) {
+    log.lh.block[i] = lh->block[i];
+  }
+  brelse(buf);
+}
+
+static void
+recover_from_log(void)
+{
+  read_head();
+  install_trans(1); // if committed, copy from log to disk
+  log.lh.n = 0;
+  write_head(); // clear the log
+}`},
+});
+delete CODE.user;
+
+/* ============================ UI ============================ */
+const $=s=>document.querySelector(s);
+const $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const LAYER_BY_K = Object.fromEntries(LAYERS.map(l=>[l.k,l]));
+
+/* ---------- C highlighter ---------- */
+const KWRE=/\b(if|else|for|while|return|static|struct|void|int|uint|uint64|short|char|ushort|uchar|unsigned|long|goto|break|continue|sizeof|enum)\b/g;
+function hiC(line){
+  let s=esc(line), tail='';
+  const ci=s.search(/\/\/|#\s/);
+  if(ci>=0 && !/^\s*#include/.test(line)){ tail='<span class="cm">'+s.slice(ci)+'</span>'; s=s.slice(0,ci); }
+  s=s.replace(/"(.*?)"/g,'<span class="st">"$1"</span>');
+  s=s.replace(KWRE,'<span class="kw">$1</span>');
+  s=s.replace(/\b(\d+|0x[0-9a-fA-F]+)\b/g,'<span class="nu">$1</span>');
+  s=s.replace(/\b([a-z_][a-z0-9_]*)(?=\()/g,m=>`<span class="fn">${m}</span>`);
+  return s+tail;
+}
+function renderCode(box,key,hl){
+  const c=CODE[key]; if(!c){ box.innerHTML='<div class="ln"><i></i><span>(no listing)</span></div>'; return ''; }
+  const lines=c.src.split('\n'); let first=-1;
+  box.innerHTML=lines.map((l,i)=>{ const on=hl&&hl.some(h=>l.includes(h)); if(on&&first<0) first=i;
+    return `<div class="ln${on?' hl':''}"><i>${i+1}</i><span>${hiC(l)||' '}</span></div>`; }).join('');
+  if(first>=0){ const el=box.children[first]; box.scrollTop=Math.max(0, el.offsetTop-box.clientHeight/3); }
+  return c.file;
+}
+
+/* ---------- gallery + tabs ---------- */
+const totalSteps = SCENARIOS.reduce((a,s)=>a+s.steps.length,0);
+$('#statSteps').textContent = totalSteps;
+$('#statScen').textContent = SCENARIOS.length;
+$('#ladder').innerHTML = LAYERS.map((l,i)=>`<div style="--c:${LCOLOR[l.k]};--i:${i}"><b>${l.n}</b> <span class="note">${l.d.split(',')[0]}</span></div>`).join('');
+function layersOf(sc){ return [...new Set(sc.steps.map(s=>s.layer))]; }
+$('#gallery').innerHTML = SCENARIOS.map((sc,k)=>`
+  <div class="scard" data-k="${k}">
+    <div class="top"><div class="ic">${sc.icon}</div><div class="no">${sc.n}</div></div>
+    <h3>${esc(sc.title)}</h3><div class="call">${esc(sc.call)}</div>
+    <p>${esc(sc.blurb)}</p>
+    <div class="meta">${layersOf(sc).map(l=>`<span class="dot" style="--c:${LCOLOR[l]}" title="${LAYER_BY_K[l].n}"></span>`).join('')}<span class="n">${sc.steps.length} steps</span></div>
+  </div>`).join('');
+$$('.scard').forEach(c=>c.onclick=()=>{ load(+c.dataset.k,0); $('#player').scrollIntoView({behavior:'smooth'}); });
+$('#stabs').innerHTML = SCENARIOS.map((sc,k)=>`<button class="stab" data-k="${k}"><span class="k">${sc.n}</span>${esc(sc.title)}</button>`).join('');
+$$('.stab').forEach(b=>b.onclick=()=>load(+b.dataset.k,0));
+$('#layers').innerHTML = LAYERS.map(l=>`<div class="layer" data-l="${l.k}" style="--c:${LCOLOR[l.k]}"><b>${l.n}</b><span>${l.d}</span></div>`).join('');
+
+/* ---------- player state ---------- */
+let K_=0, I_=0, playing=false, playTimer=null, animTok=0;
+const speed=()=>parseFloat($('#speed').value);
+function load(k,i){
+  K_=k; I_=0;
+  const sc=SCENARIOS[k];
+  $('#chips').innerHTML = sc.steps.map((s,j)=>`<div class="chip" data-i="${j}" style="--c:${LCOLOR[s.layer]}" title="${esc(s.title)}">${j+1}</div>`).join('');
+  $$('.chip').forEach(c=>c.onclick=()=>go(+c.dataset.i));
+  $$('.stab').forEach(b=>b.classList.toggle('on',+b.dataset.k===k));
+  $$('.scard').forEach(b=>b.classList.toggle('on',+b.dataset.k===k));
+  $('#bNextScen').style.visibility = k<SCENARIOS.length-1?'visible':'hidden';
+  go(i);
+}
+function go(i){
+  const sc=SCENARIOS[K_]; I_=Math.max(0,Math.min(sc.steps.length-1,i));
+  $('#crash').classList.remove('on');
+  try{ history.replaceState(null,'',`#${sc.id}-${I_+1}`); }catch(e){}
+  render();
+}
+function render(){
+  const sc=SCENARIOS[K_], st=sc.steps[I_];
+  const {s,ev}=runTo(K_,I_); const p=prevState(K_,I_);
+  $('#counter').textContent=`${I_+1} / ${sc.steps.length}`;
+  $('#prog').style.width=`${(I_+1)/sc.steps.length*100}%`;
+  $$('.chip').forEach((c,j)=>{c.classList.toggle('on',j===I_);c.classList.toggle('done',j<I_);});
+  const ch=document.querySelector(`.chip[data-i="${I_}"]`); if(ch){ const box=$('#chips'); box.scrollLeft = ch.offsetLeft - box.clientWidth/2; }
+  const seen=new Set(sc.steps.slice(0,I_).map(x=>x.layer));
+  $$('.layer').forEach(el=>{el.classList.toggle('on',el.dataset.l===st.layer);el.classList.toggle('past',seen.has(el.dataset.l)&&el.dataset.l!==st.layer);});
+  $('#stack').innerHTML=st.stack.map((f,j)=>`<div class="frame${j===st.stack.length-1?' top':''}">${esc(f)}</div>`).join('');
+  const L=LAYER_BY_K[st.layer];
+  $('#explain').innerHTML=`<span class="lay" style="--c:${LCOLOR[st.layer]}"><span class="dot" style="--c:${LCOLOR[st.layer]}"></span>${L.n} layer · ${sc.n} ${esc(sc.title)}</span>
+    <h3>${I_+1}. ${esc(st.title)}</h3>${st.explain}
+    <div class="events" id="events">${ev.length?ev.map(e=>`<div class="ev" style="--c:${evColor(e.t)}">${esc(e.txt)}</div>`).join(''):'<div class="noev">No buffer-cache or disk traffic in this step.</div>'}</div>`;
+  $('#codefile').textContent=renderCode($('#code'),st.code,st.hl);
+  renderLocals(s); renderTables(s,p); renderCache(s); renderDisk(s);
+  runEvents(ev);
+}
+function evColor(t){return {hit:'var(--hit)',miss:'var(--miss)',evict:'var(--evict)',log:'var(--log)',absorb:'var(--log)',dwrite:'var(--disk)',flash:'#6e56ff'}[t]||'#94a3b8';}
+function renderLocals(s){
+  const M={user:['USER mode','#dbeafe','#1d4ed8'],kernel:['SUPERVISOR mode','#ede9fe','#5b21b6'],off:['POWER OFF','#fee2e2','#b91c1c'],boot:['BOOTING','#fef3c7','#92400e']}[s.mode];
+  const rows=[['mode',`<span class="mode" style="background:${M[1]};color:${M[2]}">${M[0]}</span>`]];
+  for(const r of ['a0','a1','a2','a7']) rows.push([r,esc(s.regs[r])]);
+  for(const k in s.locals) rows.push([k+' <span class="note">(kernel)</span>',esc(s.locals[k])]);
+  for(const k in s.user) rows.push([k+' <span class="note">(user)</span>',`<b style="color:#15803d">${esc(s.user[k])}</b>`]);
+  $('#locals').innerHTML=rows.map(([k,v])=>`<div>${k}</div><div>${v}</div>`).join('');
+}
+function renderTables(s,p){
+  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  $('#ofile').innerHTML=`<table class="t"><tr><th>fd</th><th>→ struct file</th></tr>`+s.ofile.map((v,i)=>{
+    const nm=i<3?['stdin','stdout','stderr'][i]:'';
+    return `<tr data-fd="${i}" class="${p.ofile[i]!==v?'chg':''}"><td>${i}</td>${v===null?'<td class="dim">0 (free)</td>':`<td>&amp;ftable[${v}] <span class="note">${nm}</span></td>`}</tr>`;}).join('')+`<tr><td colspan="2" class="dim" style="font-family:inherit">… NOFILE = 16</td></tr></table>`;
+  $('#ftable').innerHTML=`<table class="t"><tr><th>#</th><th>ref</th><th>type</th><th>ip</th><th>off</th><th>R/W</th></tr>`+s.ftable.map((f,i)=>{
+    const c=same(f,p.ftable[i])?'':'chg';
+    if(!f.ref) return `<tr data-ft="${i}" class="${c}"><td>${i}</td><td>0</td><td colspan="4" class="dim">free</td></tr>`;
+    return `<tr data-ft="${i}" class="${c}"><td>${i}</td><td>${f.ref}</td><td>${f.type.replace('FD_','')}</td><td>${f.ip==null?'—':'#'+f.ip}</td><td>${f.off}</td><td>${f.r?'R':'-'}${f.w?'W':'-'}</td></tr>`;}).join('')+`</table>${s.ftable[0].ref?'<div class="note" style="margin-top:6px">ftable[0] = console, shared by fds 0/1/2.</div>':''}`;
+  $('#itable').innerHTML=`<table class="t"><tr><th>inum</th><th>ref</th><th>valid</th><th>lock</th><th>type</th><th>nlink</th><th>size</th><th>addrs</th></tr>`+s.itable.map((ip,i)=>{
+    const c=same(ip,p.itable[i])?'':'chg';
+    if(ip.inum===null) return `<tr class="${c}"><td colspan="8" class="dim">empty</td></tr>`;
+    const dim = ip.ref===0?' style="opacity:.55"':'';
+    return `<tr data-inum="${ip.inum}" class="${c}"${dim}><td>#${ip.inum} <span class="note">${esc(ip.name||'')}</span></td><td>${ip.ref}</td><td>${ip.valid}</td><td>${ip.locked?'🔒':''}</td><td>${ip.type===0?'0 free':ip.type}</td><td>${ip.nlink}</td><td>${ip.size}</td><td>${ip.addrs&&ip.addrs.length?ip.addrs.join(','):'—'}</td></tr>`;}).join('')+`</table><div class="note" style="margin-top:6px">ref 0 rows are faded: still cached, but the slot counts as free.</div>`;
+  const L=s.log, h=s.disk[2];
+  $('#log').innerHTML=`<div class="kv"><div>outstanding</div><div>${L.outstanding}</div><div>committing</div><div>${L.committing}</div><div>in-memory n</div><div><b>${L.n}</b></div></div>
+    <div class="logblocks">${L.blocks.length?L.blocks.map((b,i)=>`<span>[${i}] → ${b}</span>`).join(''):'<span style="background:#fff;border-color:var(--line);color:var(--muted)">no blocks</span>'}</div>
+    <div class="note" style="margin-top:8px">on-disk header (block 2): <b class="mono" style="color:${h.n?'#be123c':'#15803d'}">n = ${h.n}</b></div>`;
+}
+function renderCache(s){
+  const logged=new Set(s.log.blocks);
+  let h=`<div class="hnode">head</div><div class="arrow">⇄</div>`;
+  s.cache.forEach((x,i)=>{
+    const pinned=x.b!==null&&logged.has(x.b)&&x.ref>0;
+    const dirty=x.b!==null&&x.valid&&JSON.stringify(x.c)!==JSON.stringify(s.disk[x.b]);
+    h+=`<div class="buf${x.b===null?' empty':''}${pinned?' pinned':''}" ${x.b!==null?`data-buf-block="${x.b}"`:''} title="${esc(x.b===null?'unused':describe(x.b,x.c,s.disk[2]))}">
+      <div class="id">buf[${x.id}]</div><div class="bn">${x.b===null?'—':x.b}</div><div class="nm">${x.b===null?'unused':esc(blockName(x.b,x.c))}</div>
+      <div class="fl"><span>valid ${x.valid}</span><span>ref ${x.ref}</span>${pinned?'<span style="background:#f3e8ff;color:#7e22ce">📌 pinned</span>':''}</div>${dirty?'<span class="dirty">dirty</span>':''}</div>`;
+    if(i<s.cache.length-1) h+=`<div class="arrow">⇄</div>`;
+  });
+  h+=`<div class="arrow">⇄</div><div class="hnode">head</div>`;
+  $('#cache').innerHTML=h;
+}
+const KCOL={boot:'#9ca3af',super:'#6b7280',loghdr:'var(--log)',log:'var(--log)',inode:'var(--inode)',bitmap:'var(--dir)',data:'var(--bcache)'};
+const KLAB={boot:'boot',super:'super',loghdr:'log header',log:'log slot',inode:'inodes',bitmap:'bitmap',data:'data'};
+function renderDisk(s){
+  $('#disk').innerHTML=DISK_ORDER.map(b=>{
+    if(b==='…') return `<div class="dgap">…</div>`;
+    const c=s.disk[b], k=kindOf(b), ch=JSON.stringify(c)!==JSON.stringify(INIT_DISK[b]);
+    const d=describe(b,c,s.disk[2]);
+    return `<div class="dcell${ch?' changed':''}" data-disk="${b}" style="--c:${KCOL[k]}" title="${esc(d)}">${ch?'<span class="chg">changed</span>':''}
+      <div class="rg">${KLAB[k]}</div><div class="no">${b}</div><div class="ct">${esc(d)}</div></div>`;
+  }).join('');
+}
+
+/* ---------- animation ---------- */
+function flash(el,cls){ if(!el) return; el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); setTimeout(()=>el.classList.remove(cls),1300); }
+function fly(a,b,color){
+  return new Promise(res=>{
+    if(!a||!b) return res();
+    const ra=a.getBoundingClientRect(), rb=b.getBoundingClientRect();
+    const d=document.createElement('div'); d.className='fly'; d.style.background=color; d.style.color=color;
+    d.style.left=(ra.left+ra.width/2-7)+'px'; d.style.top=(ra.top+ra.height/2-7)+'px';
+    document.body.appendChild(d); void d.offsetWidth;
+    d.style.transform=`translate(${rb.left+rb.width/2-ra.left-ra.width/2}px,${rb.top+rb.height/2-ra.top-ra.height/2}px)`;
+    setTimeout(()=>{d.remove();res();},720);
+  });
+}
+async function runEvents(ev){
+  const tok=++animTok, els=$$('#events .ev'), gap=380/speed();
+  for(let i=0;i<ev.length;i++){
+    if(tok!==animTok) return;
+    const e=ev[i]; els[i]&&els[i].classList.add('show');
+    const bufEl=e.b!==undefined?document.querySelector(`#cache [data-buf-block="${e.b}"]`):null;
+    const diskEl=e.b!==undefined?document.querySelector(`[data-disk="${e.b}"]`):null;
+    if(e.t==='hit') flash(bufEl,'fl-hit');
+    else if(e.t==='evict') flash(bufEl,'fl-evict');
+    else if(e.t==='miss'){ flash(diskEl,'fl-miss'); await fly(diskEl,bufEl,'#f59e0b'); flash(bufEl,'fl-miss'); }
+    else if(e.t==='dwrite'){ flash(bufEl,'fl-disk'); await fly(bufEl,diskEl,'#ef4444'); flash(diskEl,'fl-disk'); }
+    else if(e.t==='log'){ flash(bufEl,'fl-log'); await fly(bufEl,$('#logPanel'),'#a855f7'); flash($('#logPanel'),'fl-log'); }
+    else if(e.t==='absorb'){ flash(bufEl,'fl-log'); flash($('#logPanel'),'fl-log'); }
+    else if(e.t==='flash'){ $$(e.sel).forEach(x=>flash(x,e.cls)); }
+    await sleep(gap);
+  }
+  if(tok===animTok) els.forEach(x=>x.classList.add('show'));
+}
+
+/* ---------- controls ---------- */
+function setPlay(on){ playing=on; $('#bPlay').textContent=on?'❚❚ Pause':'▶ Play'; clearTimeout(playTimer); if(on) tick(); }
+function tick(){
+  if(!playing) return;
+  const n=runTo(K_,I_).ev.length;
+  playTimer=setTimeout(()=>{
+    const sc=SCENARIOS[K_];
+    if(I_>=sc.steps.length-1){ if(K_<SCENARIOS.length-1){ load(K_+1,0); tick(); } else setPlay(false); return; }
+    go(I_+1); tick();
+  }, (3000+n*420)/speed());
+}
+$('#bNext').onclick=()=>go(I_+1);
+$('#bPrev').onclick=()=>go(I_-1);
+$('#bFirst').onclick=()=>go(0);
+$('#bNextScen').onclick=()=>load(Math.min(K_+1,SCENARIOS.length-1),0);
+$('#bPlay').onclick=()=>setPlay(!playing);
+$('#bCrash').onclick=()=>{
+  const {s}=runTo(K_,I_), o=crashOutcome(s), c=$('#crash');
+  const head = o.replay
+    ? `<h4>⚡ Crash now → recovery REPLAYS the log</h4><p style="margin:0;font-size:14px">The on-disk header says <b>n = ${o.hdr.n}</b> → [${o.hdr.blocks.join(', ')}]. At boot, <code>recover_from_log()</code> copies those log slots to their home blocks. This operation <b>survives</b>.</p>`
+    : `<h4>⚡ Crash now → recovery does nothing</h4><p style="margin:0;font-size:14px">The on-disk header says <b>n = 0</b>. ${o.inflight?`The in-progress transaction (${o.inflight} logged block${o.inflight>1?'s':''}) exists only in RAM or in uncommitted log slots, so it is <b>lost, and the disk stays consistent</b> (as if the call never ran).`:'No transaction is in flight, so the disk is exactly what you see.'}</p>`;
+  c.innerHTML = head + `<table><tr><th>after reboot</th><th>on disk</th></tr>${o.after.map((r,i)=>`<tr class="${r[1]!==o.before[i][1]?'diff':''}"><td>${r[0]}</td><td class="m">${esc(r[1])}</td></tr>`).join('')}</table>
+    <div class="note" style="margin-top:6px">RAM is always lost: buffer cache, itable, ftable, processes and their fds. Green rows are changed by the log replay.</div>`;
+  c.classList.remove('on'); void c.offsetWidth; c.classList.add('on');
+};
+document.addEventListener('keydown',e=>{
+  if(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)) return;
+  const r=$('#player').getBoundingClientRect(); if(r.bottom<0||r.top>innerHeight) return;
+  if(e.key==='ArrowRight'){go(I_+1);e.preventDefault();}
+  else if(e.key==='ArrowLeft'){go(I_-1);e.preventDefault();}
+  else if(e.key===' '){setPlay(!playing);e.preventDefault();}
+});
+
+/* ============================ LAB ============================ */
+let lab, labBusy=false, tseq=1;
+function labInit(){
+  lab={cache:[{id:0,b:12,valid:1,ref:0},{id:1,b:10,valid:1,ref:0},{id:2,b:11,valid:1,ref:0},{id:3,b:null,valid:0,ref:0},{id:4,b:null,valid:0,ref:0},{id:5,b:null,valid:0,ref:0}],
+       holders:[],pins:{},hit:0,miss:0,rd:0,wr:0};
+  $('#labMsgs').innerHTML=''; tseq=1;
+  labMsg('binit(): 6 buffers linked into the list. Blocks 12, 10 and 11 are already cached.','#94a3b8');
+  renderCode($('#labCode'),'bio',['binit(void)']); labRender();
+}
+function labMsg(t,c){ const d=document.createElement('div'); d.style.borderLeft='3px solid '+(c||'#94a3b8'); d.innerHTML=t; $('#labMsgs').prepend(d); }
+function labRender(scan){
+  let h=`<div class="hnode">head</div><div class="arrow">⇄</div>`;
+  lab.cache.forEach((x,i)=>{
+    const held=lab.holders.some(t=>t.b===x.b&&t.st==='held'&&x.b!==null);
+    const pinned=x.b!==null&&(lab.pins[x.b]||0)>0;
+    const cls=[x.b===null?'empty':'',pinned?'pinned':'',scan&&scan.i===i?(scan.dir==='F'?'scanF':'scanB'):''].join(' ');
+    h+=`<div class="buf ${cls}" data-lab="${x.id}"><div class="id">buf[${x.id}]</div><div class="bn">${x.b===null?'—':x.b}</div>
+      <div class="nm">${held?'🔒 locked':(x.b===null?'never used':'unlocked')}</div><div class="fl"><span>valid ${x.valid}</span><span>ref ${x.ref}</span>${pinned?'<span style="background:#f3e8ff;color:#7e22ce">📌</span>':''}</div></div>`;
+    if(i<lab.cache.length-1) h+=`<div class="arrow">⇄</div>`;
+  });
+  $('#labCache').innerHTML=h+`<div class="arrow">⇄</div><div class="hnode">head</div>`;
+  $('#sHit').textContent=lab.hit;$('#sMiss').textContent=lab.miss;$('#sDisk').textContent=lab.rd;$('#sWr').textContent=lab.wr;
+  $('#labHolders').innerHTML=lab.holders.length?lab.holders.map(t=>t.st==='held'
+    ?`<div class="h"><b>T${t.id}</b> holds block <b>${t.b}</b> <button class="btn sm" onclick="labRelse(${t.id})">brelse</button><button class="btn sm" onclick="labWrite(${t.id})">bwrite</button><button class="btn sm" onclick="labPin(${t.id})">log_write → bpin</button></div>`
+    :`<div class="h" style="opacity:.75"><b>T${t.id}</b> 💤 sleeping in <code>acquiresleep</code> for block <b>${t.b}</b></div>`).join('')
+    :'<div class="note">Nobody holds a buffer yet. Click bread(b).</div>';
+  const pk=Object.keys(lab.pins).filter(k=>lab.pins[k]>0);
+  $('#labPins').innerHTML=pk.length?pk.map(b=>`<div class="h">block <b>${b}</b> pinned <button class="btn sm" onclick="labUnpin(${b})">commit → bunpin</button></div>`).join(''):'<div class="note">None.</div>';
+  $$('#lab button').forEach(b=>b.disabled=labBusy);
+}
+function flashLab(id,cls){ flash(document.querySelector(`[data-lab="${id}"]`),cls); }
+async function labRead(b){
+  if(labBusy||isNaN(b)) return; labBusy=true; const d=240;
+  renderCode($('#labCode'),'bio',['b = bget(dev, blockno);','Is the block already cached?','for(b = bcache.head.next']);
+  labMsg(`T${tseq}: <b>bread(${b})</b> → bget: scan 1 forward from head…`,'#3b82f6');
+  for(let i=0;i<lab.cache.length;i++){
+    labRender({i,dir:'F'}); await sleep(d);
+    const x=lab.cache[i];
+    if(x.b===b){
+      x.ref++; lab.hit++; const busy=lab.holders.some(t=>t.b===b&&t.st==='held'); const id=tseq++;
+      lab.holders.push({id,b,st:busy?'wait':'held'});
+      renderCode($('#labCode'),'bio',['if(b->dev == dev && b->blockno == blockno){','b->refcnt++;','acquiresleep(&b->lock);']);
+      labMsg(`HIT on buf[${x.id}], refcnt = ${x.ref}. ${busy?`Another thread holds its sleeplock, so T${id} <b>sleeps</b> until brelse. There is still only ONE copy of block ${b}.`:`T${id} gets the lock. valid = 1, so <b>no disk read</b>.`}`,'#22c55e');
+      labBusy=false; labRender(); flashLab(x.id,'fl-hit'); return;
+    }
+  }
+  renderCode($('#labCode'),'bio',['Recycle the least recently used','for(b = bcache.head.prev','if(b->refcnt == 0) {']);
+  labMsg('Not cached → scan 2 backward from head.prev (the LRU end), looking for refcnt == 0…','#f97316');
+  for(let i=lab.cache.length-1;i>=0;i--){
+    labRender({i,dir:'B'}); await sleep(d);
+    const x=lab.cache[i];
+    if(x.ref===0){
+      const old=x.b; x.b=b; x.valid=0; x.ref=1; lab.miss++;
+      renderCode($('#labCode'),'bio',['b->blockno = blockno;','b->valid = 0;','b->refcnt = 1;']);
+      labMsg(`Recycle buf[${x.id}] ${old===null?'(unused)':`(evicting block ${old})`}: blockno = ${b}, valid = 0, refcnt = 1`,'#ef4444');
+      labRender(); flashLab(x.id,'fl-evict'); await sleep(d*2);
+      renderCode($('#labCode'),'bio',['if(!b->valid) {','virtio_disk_rw(b, 0);','b->valid = 1;']);
+      lab.rd++; x.valid=1; const id=tseq++; lab.holders.push({id,b,st:'held'});
+      labMsg(`valid == 0 → <b>virtio_disk_rw(b, 0)</b> reads block ${b} from disk, then valid = 1. T${id} holds it.`,'#f59e0b');
+      labBusy=false; labRender(); flashLab(x.id,'fl-miss'); return;
+    }
+  }
+  renderCode($('#labCode'),'bio',['panic("bget: no buffers");']);
+  labMsg('<b style="color:#be123c">panic("bget: no buffers")</b>: every buffer is held, waited on, or pinned. xv6 panics instead of sleeping, which could deadlock.','#ef4444');
+  labBusy=false; labRender();
+}
+window.labRead=labRead;
+window.labRelse=function(tid){
+  const t=lab.holders.find(h=>h.id===tid); if(!t) return; const x=lab.cache.find(c=>c.b===t.b);
+  lab.holders=lab.holders.filter(h=>h.id!==tid); x.ref--;
+  renderCode($('#labCode'),'bio',['releasesleep(&b->lock);','b->refcnt--;','if (b->refcnt == 0) {','bcache.head.next = b;']);
+  let m=`T${tid}: <b>brelse(${t.b})</b>, refcnt = ${x.ref}. `;
+  if(x.ref===0){ lab.cache.splice(lab.cache.indexOf(x),1); lab.cache.unshift(x); m+='It reached 0, so the buffer moves to the <b>front (MRU)</b>.'; }
+  else m+='Still > 0 (a waiter or a pin), so it is <b>not moved</b>.';
+  const w=lab.holders.find(h=>h.b===t.b&&h.st==='wait'); if(w){ w.st='held'; m+=` T${w.id} wakes up and takes the lock.`; }
+  labMsg(m,'#0891b2'); labRender(); flashLab(x.id,'fl-gen');
+};
+window.labWrite=function(tid){ const t=lab.holders.find(h=>h.id===tid); lab.wr++;
+  renderCode($('#labCode'),'bio',['if(!holdingsleep(&b->lock))','virtio_disk_rw(b, 1);']);
+  labMsg(`T${tid}: <b>bwrite(${t.b})</b>: the caller holds the lock, so the block is written to disk. In real xv6 only the <b>log</b> calls bwrite.`,'#ef4444'); labRender(); };
+window.labPin=function(tid){ const t=lab.holders.find(h=>h.id===tid); const x=lab.cache.find(c=>c.b===t.b);
+  if(lab.pins[t.b]){ labMsg(`log_write(${t.b}): already in the log → <b>absorbed</b>, no second bpin.`,'#a855f7'); return; }
+  x.ref++; lab.pins[t.b]=1; renderCode($('#labCode'),'bio',['bpin(struct buf *b)','b->refcnt++;']);
+  labMsg(`log_write(${t.b}) → <b>bpin</b>: refcnt = ${x.ref}. Even after brelse, this buffer can't be recycled until the commit.`,'#a855f7'); labRender(); flashLab(x.id,'fl-log'); };
+window.labUnpin=function(b){ const x=lab.cache.find(c=>c.b===+b); x.ref--; lab.pins[b]=0; lab.wr+=2;
+  renderCode($('#labCode'),'bio',['bunpin(struct buf *b)','b->refcnt--;']);
+  labMsg(`commit: block ${b} is written to the log, then to its home (2 bwrites), then <b>bunpin</b> → refcnt = ${x.ref}. bunpin does not move it in the list.`,'#a855f7'); labRender(); };
+$('#labRead').onclick=()=>labRead(parseInt($('#labBlock').value));
+$('#labReset').onclick=labInit;
+$('#labQuick').innerHTML=[10,11,12,13,20,21,22,23,30].map(b=>`<button class="qb" onclick="labRead(${b})">${b}</button>`).join(' ');
+
+/* ============================ REFERENCE ============================ */
+const FL=[['O_RDONLY',0x000],['O_WRONLY',0x001],['O_RDWR',0x002],['O_CREATE',0x200],['O_TRUNC',0x400]];
+$('#flags').innerHTML=FL.map(([n,v])=>`<label><input type="checkbox" data-v="${v}" ${n==='O_RDWR'||n==='O_CREATE'?'checked':''}><code>${n}</code><span class="note">0x${v.toString(16).padStart(3,'0')}</span></label>`).join('')+
+  `<p class="note" style="margin:6px 0 0">xv6 has no <code>O_CREAT</code> (it's <code>O_CREATE</code>), and there is no <code>O_RWONLY</code>. Tick O_RDONLY + O_WRONLY + O_CREATE to see the result of that combination.</p>`;
+function flagCalc(){
+  let m=0; $$('#flags input').forEach(c=>{if(c.checked)m|=+c.dataset.v;});
+  const r=!(m&1), w=!!((m&1)||(m&2));
+  let warn='';
+  if((m&1)&&(m&2)) warn='⚠️ O_WRONLY + O_RDWR: the WRONLY bit wins for readability, so readable = 0 and writable = 1.';
+  else if(m&1) warn='⚠️ Write-only. O_RDONLY is 0 and adds nothing, so <code>read(fd)</code> returns −1.';
+  $('#flagout').innerHTML=`omode = <b class="mono">0x${m.toString(16).padStart(3,'0')}</b><br>
+    <code>readable = !(omode &amp; O_WRONLY)</code> = <b>${r?1:0}</b> &nbsp; <code>writable = (omode &amp; O_WRONLY) || (omode &amp; O_RDWR)</code> = <b>${w?1:0}</b><br>
+    ${m&0x200?'O_CREATE → <code>create()</code>: makes the file if it is missing and keeps it if it exists.':'No O_CREATE → <code>namei()</code>: returns −1 if the file is missing. A directory can only be opened when omode == O_RDONLY.'}
+    ${m&0x400?'<br>O_TRUNC → <code>itrunc(ip)</code>: frees all data blocks and sets size = 0.':''}
+    ${warn?`<div style="margin-top:6px;color:#b45309">${warn}</div>`:''}`;
+}
+$$('#flags input').forEach(c=>c.onchange=flagCalc); flagCalc();
+
+$('#structs').innerHTML=`
+<div class="struct">struct dirent {            // 16 bytes; a directory = array of these
+  ushort inum;             // 0 = empty slot
+  char name[DIRSIZ];       // 14 chars
+};</div>
+<div class="struct">struct dinode {            // 64 bytes ON DISK, 16 per block
+  short type;              // 0 free, T_DIR, T_FILE, T_DEVICE
+  short major, minor;      // devices only
+  short nlink;             // # directory entries naming it
+  uint  size;              // bytes
+  uint  addrs[NDIRECT+1];  // 12 direct + 1 indirect block
+};</div>
+<div class="struct">struct inode {             // IN MEMORY: itable[NINODE = 50]
+  uint dev, inum;
+  int  ref;                // # C pointers (iget ++, iput --)
+  struct sleeplock lock;   // ilock / iunlock
+  int  valid;              // dinode loaded?
+  /* copy of dinode */ short type, major, minor, nlink; uint size, addrs[13];
+};</div>
+<div class="struct">struct file {              // ftable[NFILE = 100], shared
+  enum { FD_NONE, FD_PIPE, FD_INODE, FD_DEVICE } type;
+  int ref;                 // # fds pointing here (dup, fork)
+  char readable, writable;
+  struct pipe *pipe;  struct inode *ip;
+  uint off;                // the offset lives HERE, not in the inode
+  short major;
+};</div>
+<div class="struct">struct buf { int valid, disk; uint dev, blockno; struct sleeplock lock;
+             uint refcnt; struct buf *prev, *next; uchar data[BSIZE]; };
+struct logheader { int n; int block[LOGSIZE]; };   // = disk block 2
+struct proc { ... struct file *ofile[NOFILE]; struct inode *cwd; ... };</div>`;
+
+$('#outline').innerHTML=SCENARIOS.map((sc,k)=>`<div class="grp"><b>${sc.n} ${esc(sc.title)}</b>${sc.steps.map((st,i)=>`<a onclick="jumpTo(${k},${i})"><span>${i+1}</span>${esc(st.title)}</a>`).join('')}</div>`).join('');
+window.jumpTo=(k,i)=>{ load(k,i); $('#player').scrollIntoView({behavior:'smooth'}); };
+
+const G=[
+['usertrap / syscall','trap.c, syscall.c','trap','Decides why we trapped; scause 8 means syscall; dispatches syscalls[a7].','—'],
+['argint / argstr / argaddr / argfd','syscall.c, sysfile.c','trap','Fetch arguments from the trapframe; argstr walks the user page table; argfd turns an fd into a struct file.','—'],
+['sys_open / sys_read / sys_write / sys_close','sysfile.c','fd','System call entry points.','begin_op/end_op around FS changes'],
+['sys_unlink / sys_mkdir','sysfile.c','fd','Remove a name and maybe free the inode / create a directory with . and ..','in a transaction'],
+['create','sysfile.c','fd','Find the parent; return the existing file, or ialloc + dirlink a new one. Returns a locked inode.','ilock(dp), ilock(ip)'],
+['filealloc / fileclose','file.c','fd','Get or release a struct file (refcounted). The last close calls iput.','ftable.lock'],
+['fileread / filewrite','file.c','fd','Check R/W, lock the inode, readi/writei at f->off. Writes are split into ≤ 3 KB transactions.','ip lock'],
+['fdalloc','sysfile.c','fd','Lowest free index in p->ofile[].','—'],
+['namei / nameiparent / namex','fs.c','path','Walk the path one element at a time from the root or cwd.','one inode lock at a time'],
+['dirlookup / dirlink','fs.c','dir','Linear scan of dirents / write a dirent into an empty slot or at the end.','caller holds dp lock'],
+['iget / iput','fs.c','inode','Reference an in-memory inode (no I/O) / drop it, freeing on disk if ref == 1 and nlink == 0.','itable.lock'],
+['ilock / iunlock','fs.c','inode','Sleeplock the inode; the first lock reads the dinode via bread.','ip->lock'],
+['ialloc / iupdate / itrunc','fs.c','inode','Find a free dinode / write the inode back (log_write) / free all data blocks.','caller holds ip lock'],
+['readi / writei / bmap','fs.c','inode','Byte-range I/O; bmap maps a file block number to a disk block, allocating if needed.','caller holds ip lock'],
+['balloc / bfree / bzero','fs.c','inode','Set / clear a bitmap bit (log_write), zero a new block.','buf lock'],
+['begin_op / end_op / log_write','log.c','log','Reserve log space / commit when the last outstanding op ends / record + pin a block.','log.lock'],
+['commit / write_log / write_head / install_trans','log.c','log','Cache → log slots; header (the commit point); log → home; erase.','—'],
+['recover_from_log / read_head / initlog','log.c','log','At boot: if header n > 0, replay the log, then clear it.','—'],
+['bread / bget / brelse / bwrite / bpin','bio.c','bcache','Find or recycle a buffer (LRU), read if !valid, release to MRU, write, pin.','bcache.lock + b->lock'],
+['virtio_disk_rw','virtio_disk.c','disk','Queue a virtio request and sleep until the disk interrupt.','vdisk.lock'],
+];
+$('#gloss').innerHTML=`<table class="t"><tr><th>function</th><th>file</th><th>layer</th><th>what it does</th><th>locks</th></tr>`+G.map(r=>`<tr><td><b>${esc(r[0])}</b></td><td>kernel/${r[1]}</td><td><span class="dot" style="--c:${LCOLOR[r[2]]}"></span> ${LAYER_BY_K[r[2]].n}</td><td style="font-family:var(--sans);font-size:13px">${esc(r[3])}</td><td>${esc(r[4])}</td></tr>`).join('')+`</table>`;
+
+/* ============================ FAQ ============================ */
+const SID=id=>SCENARIOS.findIndex(s=>s.id===id);
+const FAQ=[
+['open','Why does iget() not read the disk, while ilock() does?','<p><code>iget</code> runs under the itable spinlock and must be cheap. It is called during path walks while other locks may be held. The slow disk read happens in <code>ilock</code>, under the inode\'s <b>sleeplock</b>, only when <code>valid == 0</code>.</p>',SID('open'),10],
+['open','Why does namex unlock the current directory before looking at the next one?','<p>To avoid deadlock. A lookup of <code>..</code> locks child then parent, while a normal walk locks parent then child. xv6 holds at most one directory lock during a walk, and the iget <i>reference</i> keeps the next inode alive in the meantime.</p>',SID('open'),11],
+['open','Where exactly is the commit point, and what happens if power fails just before or after it?','<p>It is the <code>write_head()</code> that writes n &gt; 0 to block 2. Before it, recovery sees n = 0 and ignores the log, so the call never happened. After it, <code>recover_from_log</code> replays the log, so the call fully happened. It is never half done.</p>',SID('open'),32],
+['open','What is log absorption? Give an example.','<p>If a transaction modifies the same block several times, <code>log_write</code> finds it already in the header and doesn\'t take a new slot. In open(), block 35 is changed by ialloc and then by iupdate, but it uses one slot.</p>',SID('open'),21],
+['open','Why does log_write call bpin()?','<p>After <code>brelse</code>, a refcnt of 0 would let <code>bget</code> recycle the buffer. The cache holds the <b>only</b> copy of the uncommitted change, so the change would be lost. bpin keeps refcnt ≥ 1 until install_trans calls bunpin.</p>',SID('open'),18],
+['read','Two open() calls vs dup(): do they share the offset?','<p>Two opens create two <code>struct file</code>s with independent offsets (fd 3 off 5, fd 4 off 3 in walkthrough ③), but they share one in-memory inode. <code>dup</code> and <code>fork</code> share the same struct file, so they share the offset.</p>',SID('read'),8],
+['read','Why does fileread() not call begin_op(), but fileclose() does?','<p>A read never modifies the disk in xv6. A close may call <code>iput</code>, and if that is the last reference to an unlinked inode, iput frees it, which writes the bitmap and inode blocks. So it must be inside a transaction.</p>',SID('close'),2],
+['write','Is a 1 MB write() atomic in xv6?','<p>No. <code>filewrite</code> splits it into transactions of at most <code>((MAXOPBLOCKS−1−1−2)/2)·BSIZE = 3072</code> bytes so each fits in the log. Each chunk is atomic, but a crash can leave a prefix of the write on disk.</p>',SID('write'),2],
+['write','Why does balloc() call bzero()?','<p>A recycled block still holds the previous file\'s bytes. Without zeroing, a new file or directory could expose that old data (a security leak) or contain garbage directory entries. Walkthrough ⑥ shows "hello" being wiped from block 61.</p>',SID('mkdir'),6],
+['unlink','When is an inode actually freed on disk?','<p>Only when <b>nlink == 0</b> (no directory entry names it) <b>and</b> the last in-memory reference is dropped (<code>iput</code> with ref == 1). close() alone doesn\'t free a file that still has a name, and unlink() alone doesn\'t free a file that is still open.</p>',SID('unlink'),4],
+['unlink','Does unlink erase the file\'s data?','<p>No. <code>itrunc → bfree</code> only clears bitmap bits. The bytes stay in the block until it is reallocated and zeroed. That\'s why "secure delete" tools overwrite data first.</p>',SID('unlink'),5],
+['mkdir','Why does mkdir increment the parent\'s nlink but not the new directory\'s for "."?','<p>The child\'s <code>..</code> is a real link to the parent, so <code>dp->nlink++</code>. Counting <code>.</code> would create a cycle: the directory would reference itself and its nlink could never reach 0.</p>',SID('mkdir'),9],
+['crash','Why is replaying the log at boot safe even if it was already partly installed?','<p>install_trans copies whole blocks from the log to fixed home locations. Copying the same data again gives the same result (it is <b>idempotent</b>), so a crash during recovery just means recovery runs again.</p>',SID('crash'),4],
+['open','What would break if writei called bwrite() directly instead of log_write()?','<p>The inode block, bitmap and directory block would reach the disk at different times. A crash in between could leave a directory entry pointing at a free inode, or a block marked used that nothing points to. Routing every write through the log makes the group atomic.</p>',SID('open'),23],
+];
+$('#faqList').innerHTML=FAQ.map(([tag,q,a,k,i])=>`<details class="qa"><summary><span class="tag">${SCENARIOS[k].n} ${tag}</span>${esc(q)}</summary><div class="ans">${a}<p><a href="#player" onclick="jumpTo(${k},${i});return false" style="color:var(--purple);font-weight:600">▶ Watch it: ${SCENARIOS[k].title}, step ${i+1}</a></p></div></details>`).join('');
+
+/* ============================ BOOT ============================ */
+labInit();
+(function(){
+  const m=location.hash.match(/^#([a-z]+)-(\d+)$/);
+  if(m){ const k=SCENARIOS.findIndex(s=>s.id===m[1]); if(k>=0){ load(k,parseInt(m[2])-1); setTimeout(()=>$('#player').scrollIntoView(),50); return; } }
+  load(0,0);
+})();
+
+</script>
+</body>
+</html>
